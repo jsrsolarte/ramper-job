@@ -3,7 +3,6 @@ kind: Kustomization
 namespace: prod
 resources:
   - ../../base
-  - ingress.yaml
 patches:
   - path: probes.patch.yaml
   - target:
@@ -28,7 +27,7 @@ patches:
         value: "true"
       - op: replace
         path: /data/OMNIROUTE_BASE_URL
-        value: http://omniroute.prod.svc.cluster.local:20128/v1
+        value: http://omniroute.servicios.svc.cluster.local:20128/v1
   - target:
       kind: Deployment
       name: ramper-job-web
@@ -61,21 +60,35 @@ patches:
     patch: |-
       - op: replace
         path: /spec/template/spec/imagePullSecrets/0/name
-        value: ghcr-pull-prod
+        value: finzen-ghcr
   - target:
       kind: Deployment
       name: ramper-job-worker
     patch: |-
       - op: replace
         path: /spec/template/spec/imagePullSecrets/0/name
-        value: ghcr-pull-prod
+        value: finzen-ghcr
   - target:
       kind: Deployment
       name: ramper-job-beat
     patch: |-
       - op: replace
         path: /spec/template/spec/imagePullSecrets/0/name
-        value: ghcr-pull-prod
+        value: finzen-ghcr
+  - target:
+      kind: Deployment
+      name: ramper-job-worker
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 0
+  - target:
+      kind: Deployment
+      name: ramper-job-beat
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 0
 images:
   - name: ramper-job
     newName: ghcr.io/jsrsolarte/ramper-job

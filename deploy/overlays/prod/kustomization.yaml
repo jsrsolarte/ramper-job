@@ -3,6 +3,7 @@ kind: Kustomization
 namespace: prod
 resources:
   - ../../base
+  - ingress.yaml
 patches:
   - path: probes.patch.yaml
   - target:

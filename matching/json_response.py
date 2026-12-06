@@ -95,6 +95,12 @@ def repair_preserves_values(original, repaired):
     return recovered is not _INVALID and _same_json_value(recovered, repaired)
 
 
+def recover_unambiguous_json_syntax(original):
+    """Recover only the same deterministic syntax accepted by the repair verifier."""
+    recovered = _recover_simple_json_syntax(original)
+    return recovered if recovered is not _INVALID else None
+
+
 def _recover_simple_json_syntax(value):
     candidate = value
     for _ in range(4):

@@ -159,8 +159,9 @@ class MatchingProcessingTests(TestCase):
         OMNIROUTE_TIMEOUT_SECONDS=5,
     )
     @patch("matching.tasks.ensure_profile_artifacts", return_value=(Mock(facts=[]), None))
+    @patch("matching.client.recover_unambiguous_json_syntax", return_value=None)
     @patch("matching.client.requests.post")
-    def test_repaired_response_records_original_and_repair_metrics_separately(self, post, extract):
+    def test_repaired_response_records_original_and_repair_metrics_separately(self, post, recovery, extract):
         import json
 
         payload = self._valid_payload()
@@ -196,8 +197,9 @@ class MatchingProcessingTests(TestCase):
         OMNIROUTE_TIMEOUT_SECONDS=5,
     )
     @patch("matching.tasks.ensure_profile_artifacts", return_value=(Mock(facts=[]), None))
+    @patch("matching.client.recover_unambiguous_json_syntax", return_value=None)
     @patch("matching.client.requests.post")
-    def test_scoring_repair_cannot_persist_evidence_changed_inside_a_string(self, post, extract):
+    def test_scoring_repair_cannot_persist_evidence_changed_inside_a_string(self, post, recovery, extract):
         import json
         from celery.exceptions import Retry
 

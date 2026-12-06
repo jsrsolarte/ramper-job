@@ -237,8 +237,9 @@ class ModelJSONResponseTests(SimpleTestCase):
         OMNIROUTE_MODEL="auto",
         OMNIROUTE_TIMEOUT_SECONDS=5,
     )
+    @patch("matching.client.recover_unambiguous_json_syntax", return_value=None)
     @patch("matching.client.requests.post")
-    def test_syntax_repair_uses_one_context_free_call_and_preserves_values(self, post):
+    def test_syntax_repair_uses_one_context_free_call_and_preserves_values(self, post, recovery):
         malformed = Mock()
         malformed.json.return_value = {
             "choices": [{"message": {"content": '{"summary": "Resumen sintético" "keywords": ["SQL"], "responsibilities": [], "requirements": [], "conditions": []}'}}],
@@ -275,8 +276,9 @@ class ModelJSONResponseTests(SimpleTestCase):
         OMNIROUTE_MODEL="auto",
         OMNIROUTE_TIMEOUT_SECONDS=5,
     )
+    @patch("matching.client.recover_unambiguous_json_syntax", return_value=None)
     @patch("matching.client.requests.post")
-    def test_repair_rejects_changed_values_and_ambiguous_content_is_never_repaired(self, post):
+    def test_repair_rejects_changed_values_and_ambiguous_content_is_never_repaired(self, post, recovery):
         malformed = Mock()
         malformed.json.return_value = {
             "choices": [{

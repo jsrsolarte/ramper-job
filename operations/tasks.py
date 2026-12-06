@@ -36,6 +36,8 @@ def cleanup_operational_history(retention_days=90):
         interrupted += 1
 
     cutoff = now - timedelta(days=max(90, int(retention_days)))
+    from matching.models import AIHTTPCall
+    AIHTTPCall.objects.filter(created_at__lt=cutoff).delete()
     deleted, _ = OperationalRun.objects.filter(started_at__lt=cutoff).delete()
     deleted_commands, _ = AdminCommandRun.objects.filter(requested_at__lt=cutoff).delete()
     return {

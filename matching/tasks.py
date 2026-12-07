@@ -11,7 +11,7 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
 from jobs.models import Vacancy
-from matching.client import OmniRouteError, request_model_analysis, request_model_organization
+from matching.client import OmniRouteError, mark_model_validation, request_model_analysis, request_model_organization
 from matching.models import AICallAttempt, AnalysisSourceQuery, PROMPT_VERSION, RUBRIC_VERSION, MatchingConfig, ProfileVacancyDiscovery, VacancyAnalysis, VacancyOrganization
 from matching.schemas import InvalidAnalysisError, save_validated_analysis, save_validated_organization
 from matching.services import get_active_matching_config, rubric_prompt
@@ -319,6 +319,7 @@ def analyze_vacancy_for_profile(self, analysis_id):
             rubric_version=analysis.matching_config.rubric_version,
         )
         save_validated_analysis(analysis, getattr(model_result, "content", model_result))
+        mark_model_validation(model_result, valid=True)
         _record_ai_attempt(
             analysis=analysis, stage=AICallAttempt.Stage.SCORING,
             duration_ms=getattr(model_result, "call_duration_ms", 0) or _elapsed_ms(call_started),
@@ -363,6 +364,7 @@ def analyze_vacancy_for_profile(self, analysis_id):
             raise self.retry(exc=exc, countdown=60)
         raise
     except InvalidAnalysisError as exc:
+        mark_model_validation(locals().get("model_result"), valid=False)
         if "call_started" in locals():
             _record_ai_attempt(analysis=analysis, stage=AICallAttempt.Stage.SCORING,
                                duration_ms=_elapsed_ms(call_started), outcome=AICallAttempt.Outcome.FAILED,
@@ -557,6 +559,7 @@ def organize_vacancy(self, organization_id):
             parameters=organization.matching_config.parameters,
         )
         save_validated_organization(organization, getattr(result, "content", result))
+        mark_model_validation(result, valid=True)
         _record_ai_attempt(
             organization=organization, stage=AICallAttempt.Stage.ORGANIZATION,
             duration_ms=getattr(result, "call_duration_ms", 0) or _elapsed_ms(started),
@@ -593,6 +596,7 @@ def organize_vacancy(self, organization_id):
             raise self.retry(exc=exc, countdown=60)
         raise
     except (InvalidAnalysisError, ValueError) as exc:
+        mark_model_validation(locals().get("result"), valid=False)
         _record_ai_attempt(
             organization=organization, stage=AICallAttempt.Stage.ORGANIZATION,
             duration_ms=getattr(locals().get("result"), "call_duration_ms", 0) or _elapsed_ms(started),

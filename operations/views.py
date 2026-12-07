@@ -21,7 +21,7 @@ from django.views.decorators.http import require_POST
 
 from jobs.models import JobSourceStatus, ManualVacancySubmission
 from jobs.tasks import process_manual_vacancy_submission
-from matching.models import AICallAttempt, VacancyAnalysis
+from matching.models import AICallAttempt, AIHTTPCall, VacancyAnalysis
 from profiles.models import Profile
 
 from .decorators import platform_admin_required
@@ -826,6 +826,7 @@ def dashboard(request):
             input_tokens=Sum("input_tokens"),
             output_tokens=Sum("output_tokens"),
             normalized=Count("pk", filter=Q(format_action=AICallAttempt.FormatAction.NORMALIZED)),
+            locally_repaired=Count("pk", filter=Q(format_action=AICallAttempt.FormatAction.LOCAL_REPAIR)),
             repair_requested=Count("pk", filter=Q(
                 stage__in=(AICallAttempt.Stage.SCORING, AICallAttempt.Stage.ORGANIZATION),
                 format_action__in=(
@@ -836,6 +837,25 @@ def dashboard(request):
         )
         metric["average_duration"] = minutes(metric["average_duration"] or 0)
         ai_call_stages.append({"label": label, **metric})
+
+    model_calls = list(AIHTTPCall.objects.filter(created_at__gte=since, created_at__lte=now)
+        .values("effective_model", "provider", "stage", "kind", "http_outcome", "validation_outcome", "error_category")
+        .annotate(total=Count("pk"))
+        .order_by("effective_model", "provider", "stage", "kind", "http_outcome", "validation_outcome", "error_category"))
+    model_call_total = sum(row["total"] for row in model_calls)
+    model_summary = {}
+    for row in model_calls:
+        key = (row["effective_model"], row["provider"], row["stage"], row["kind"])
+        metric = model_summary.setdefault(key, {
+            "model": key[0], "provider": key[1], "stage": key[2], "kind": key[3],
+            "total": 0, "valid": 0, "invalid": 0, "unknown": 0,
+        })
+        count = row["total"]
+        metric["total"] += count
+        outcome = row["validation_outcome"]
+        metric[outcome if outcome in {"valid", "invalid"} else "unknown"] += count
+    for metric in model_summary.values():
+        metric["valid_rate"] = round(100 * metric["valid"] / metric["total"], 1)
 
     context = admin.site.each_context(request)
     context.update({
@@ -850,6 +870,9 @@ def dashboard(request):
         "ingestion": summarize(runs.filter(kind=OperationalRun.Kind.INGESTION)),
         "analysis": summarize(runs.filter(kind=OperationalRun.Kind.ANALYSIS)),
         "ai_call_stages": ai_call_stages,
+        "model_calls": model_calls,
+        "model_call_total": model_call_total,
+        "model_summary": model_summary.values(),
         "recovery": summarize(runs.filter(kind=OperationalRun.Kind.RECOVERY)),
         "superseded_analyses": VacancyAnalysis.objects.filter(
             status=VacancyAnalysis.Status.SUPERSEDED,

@@ -48,6 +48,10 @@ class OmniRouteClientTests(SimpleTestCase):
         body = json.loads(kwargs["json"]["messages"][1]["content"])
         self.assertIn("profile_evidence", body)
         self.assertNotIn("cv", body)
+        example = body["response_format"]["score_breakdown"]["skills"]
+        self.assertIsInstance(example["score"], (int, float))
+        self.assertIsInstance(example["status"], str)
+        self.assertIsInstance(body["response_format"]["critical_requirements"][0]["status"], str)
 
     @override_settings(OMNIROUTE_BASE_URL="", OMNIROUTE_MODEL="")
     def test_missing_endpoint_or_model_is_reported(self):
@@ -108,7 +112,8 @@ class OmniRouteClientTests(SimpleTestCase):
 
         self.assertEqual(result.content, {"keywords": ["procesos"]})
         payload = post.call_args.kwargs["json"]
-        self.assertEqual(payload["messages"][0]["content"], "Propón términos de cargo")
+        self.assertIn("Propón términos de cargo", payload["messages"][0]["content"])
+        self.assertIn("exclusivamente un objeto JSON válido", payload["messages"][0]["content"])
         self.assertIn('"search_phrases": ["Analista de procesos en Bogotá"]', payload["messages"][1]["content"])
         self.assertIn('"keywords": ["string"]', payload["messages"][1]["content"])
         self.assertIn('"profile_evidence"', payload["messages"][1]["content"])

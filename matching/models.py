@@ -259,6 +259,28 @@ class VacancyOrganization(models.Model):
         indexes = [models.Index(fields=["status", "last_enqueued_at"], name="matching_org_enqueue_idx")]
 
 
+class AIHTTPCall(models.Model):
+    """Content-free telemetry for one actual HTTP request, independent of legacy attempts."""
+
+    operation_id = models.UUIDField(db_index=True)
+    stage = models.CharField(max_length=32)
+    kind = models.CharField(max_length=16)
+    requested_model = models.CharField(max_length=128, blank=True)
+    effective_model = models.CharField(max_length=128, blank=True)
+    provider = models.CharField(max_length=128, blank=True)
+    finish_reason = models.CharField(max_length=32, blank=True)
+    http_outcome = models.CharField(max_length=16)
+    validation_outcome = models.CharField(max_length=16, default="unknown")
+    error_category = models.CharField(max_length=80, blank=True)
+    duration_ms = models.PositiveIntegerField(default=0)
+    input_tokens = models.PositiveIntegerField(null=True, blank=True)
+    output_tokens = models.PositiveIntegerField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["created_at", "stage"], name="ai_http_date_stage_idx")]
+
+
 class AICallAttempt(models.Model):
     class Stage(models.TextChoices):
         SCORING = "scoring", "Puntuación"
@@ -269,6 +291,7 @@ class AICallAttempt(models.Model):
     class FormatAction(models.TextChoices):
         DIRECT = "direct", "JSON directo"
         NORMALIZED = "normalized", "Bloque Markdown normalizado"
+        LOCAL_REPAIR = "local_repair", "Sintaxis corregida localmente"
         REPAIR_REQUESTED = "repair_requested", "Reparación solicitada"
         REPAIR_SUCCEEDED = "repair_succeeded", "Reparación completada"
 

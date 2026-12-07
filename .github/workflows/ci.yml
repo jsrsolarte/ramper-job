@@ -22,6 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       source_sha: ${{ steps.source.outputs.sha }}
+      source_version: ${{ steps.source.outputs.version }}
     services:
       postgres:
         image: postgres:17-alpine
@@ -61,7 +62,9 @@ jobs:
 
       - name: Record tested commit
         id: source
-        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "version=$(cat VERSION)" >> "$GITHUB_OUTPUT"
 
       - name: Install uv and Python
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
@@ -152,12 +155,16 @@ jobs:
       - name: Pin tested image in staging overlay
         env:
           IMAGE_SHA: ${{ needs.test.outputs.source_sha }}
+          STAGING_VERSION: ${{ needs.test.outputs.source_version }}
         run: |
           python3 - <<'PY'
           import os
           import re
           from pathlib import Path
 
+          version = os.environ['STAGING_VERSION']
+          if not re.fullmatch(r'(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)', version):
+              raise SystemExit('Invalid SemVer in VERSION')
           path = Path("deploy/overlays/staging/kustomization.yaml")
           content = path.read_text(encoding="utf-8")
           updated, replacements = re.subn(
@@ -169,7 +176,7 @@ jobs:
               raise SystemExit(f"Expected exactly one image newTag, found {replacements}")
           updated, version_replacements = re.subn(
               r"(?m)(path: /data/APP_VERSION\s*\n\s*value:\s*)[^\s#]+",
-              lambda match: f"{match.group(1)}{os.environ['IMAGE_SHA']}",
+              lambda match: f"{match.group(1)}{version}",
               updated,
           )
           if version_replacements != 1:

@@ -1,11 +1,11 @@
 import json
 from unittest.mock import Mock, patch
 
-from django.test import TestCase, override_settings
-from django.db import transaction
+from django.test import TestCase, TransactionTestCase, override_settings
+from django.db import connection, transaction
 from requests import HTTPError, Timeout
 
-from matching.client import defer_http_metrics, request_model_keywords, OmniRouteError
+from matching.client import defer_http_metrics, mark_model_validation, request_model_keywords, OmniRouteError
 from matching.models import AIHTTPCall
 
 
@@ -47,12 +47,14 @@ class HTTPCallTelemetryTests(TestCase):
     @patch('matching.client.requests.post')
     def test_repair_has_schema_and_one_bounded_compatibility_fallback(self, post, recovery):
         malformed = Mock()
-        malformed.json.return_value = {'choices': [{'message': {'content': '{"keywords":["SQL"],}'}}]}
+        malformed.headers = {'x-omniroute-model': '@cf/first/model', 'x-omniroute-provider': 'cf'}
+        malformed.json.return_value = {'model': '@cf/first/model', 'choices': [{'message': {'content': '{"keywords":["SQL"],}'}}]}
         rejected = Mock(status_code=400)
         rejected.json.return_value = {'error': {'code': 'unsupported_response_format'}}
         rejected.raise_for_status.side_effect = HTTPError(response=rejected)
         repaired = Mock()
-        repaired.json.return_value = {'choices': [{'message': {'content': '{"keywords":["SQL"]}'}}]}
+        repaired.headers = {'x-omniroute-model': 'other/second-model', 'x-omniroute-provider': 'other'}
+        repaired.json.return_value = {'model': 'other/second-model', 'choices': [{'message': {'content': '{"keywords":["SQL"]}'}}]}
         post.side_effect = [malformed, rejected, repaired]
         self.assertEqual(self.request_keywords().content, {'keywords': ['SQL']})
         self.assertIn('response_format', post.call_args_list[1].kwargs['json'])
@@ -61,6 +63,7 @@ class HTTPCallTelemetryTests(TestCase):
         self.assertEqual([c.kind for c in calls], ['initial', 'repair', 'repair_fallback'])
         self.assertEqual(len({c.operation_id for c in calls}), 1)
         self.assertEqual(calls[0].validation_outcome, 'format_error')
+        self.assertEqual([c.effective_model for c in calls], ['@cf/first/model', '', 'other/second-model'])
 
     @patch('matching.client.requests.post')
     def test_authentication_error_never_triggers_compatibility(self, post):
@@ -103,10 +106,69 @@ class HTTPCallTelemetryTests(TestCase):
                     self.request_keywords()
         self.assertEqual(AIHTTPCall.objects.get().error_category, 'omniroute.timeout')
 
-    @patch('matching.models.AIHTTPCall.objects.create', side_effect=RuntimeError('test'))
+    @patch('matching.client._metrics_database_alias', side_effect=RuntimeError('test'))
     @patch('matching.client.requests.post')
     def test_metrics_failure_does_not_block_result(self, post, write):
         response = Mock()
         response.json.return_value = {'choices': [{'message': {'content': json.dumps({'keywords': ['SQL']})}}]}
         post.return_value = response
         self.assertEqual(self.request_keywords().content, {'keywords': ['SQL']})
+
+    @patch('matching.client.requests.post')
+    def test_effective_model_requires_consistent_correlated_headers_and_body(self, post):
+        response = Mock()
+        response.headers = {'x-omniroute-model': '@cf/mistral/model-v1', 'x-omniroute-provider': 'cf'}
+        response.json.return_value = {'model': '@cf/mistral/model-v1',
+                                      'choices': [{'message': {'content': '{"keywords": []}'}}]}
+        post.return_value = response
+        self.request_keywords()
+        call = AIHTTPCall.objects.get()
+        self.assertEqual((call.requested_model, call.effective_model, call.provider),
+                         ('auto', '@cf/mistral/model-v1', 'cf'))
+
+    @patch('matching.client.requests.post')
+    def test_mismatched_model_metadata_stays_unknown(self, post):
+        response = Mock()
+        response.headers = {'x-omniroute-model': 'provider/model-one', 'x-omniroute-provider': 'provider'}
+        response.json.return_value = {'model': 'provider/model-two',
+                                      'choices': [{'message': {'content': '{"keywords": []}'}}]}
+        post.return_value = response
+        self.request_keywords()
+        self.assertEqual(AIHTTPCall.objects.get().effective_model, '')
+
+    @patch('matching.client.requests.post')
+    def test_model_metadata_never_persists_credentials(self, post):
+        response = Mock()
+        response.headers = {'x-omniroute-model': 'sk-sensitive-token', 'x-omniroute-provider': 'cf'}
+        response.json.return_value = {'model': 'sk-sensitive-token',
+                                      'choices': [{'message': {'content': '{"keywords": []}'}}]}
+        post.return_value = response
+        self.request_keywords()
+        self.assertEqual(AIHTTPCall.objects.get().effective_model, '')
+        self.assertNotIn('sk-sensitive-token', str(list(AIHTTPCall.objects.values())))
+
+
+@override_settings(OMNIROUTE_BASE_URL='http://gateway/v1', OMNIROUTE_MODEL='auto',
+                   OMNIROUTE_API_KEY='', OMNIROUTE_TIMEOUT_SECONDS=5)
+class HTTPCallDurabilityTests(TransactionTestCase):
+    databases = {'default', 'ai_metrics'}
+
+    @patch('matching.client.requests.post')
+    def test_outer_business_rollback_preserves_http_call_and_validation(self, post):
+        if connection.vendor != 'postgresql':
+            self.skipTest('Requires PostgreSQL independent connections')
+        response = Mock()
+        response.headers = {'x-omniroute-model': '@cf/example/model', 'x-omniroute-provider': 'cf'}
+        response.json.return_value = {'model': '@cf/example/model',
+                                      'choices': [{'message': {'content': '{"keywords": []}'}}]}
+        post.return_value = response
+        with self.assertRaisesMessage(ValueError, 'rollback'):
+            with transaction.atomic():
+                with defer_http_metrics():
+                    result = request_model_keywords(profile_evidence=[], search_phrases=[], locations=[],
+                                                    remote_ok=False, prompt='synthetic', parameters={})
+                    mark_model_validation(result, valid=True)
+                raise ValueError('rollback')
+        call = AIHTTPCall.objects.get()
+        self.assertEqual((call.http_outcome, call.validation_outcome), ('succeeded', 'valid'))
+        self.assertEqual(call.effective_model, '@cf/example/model')

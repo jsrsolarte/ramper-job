@@ -380,6 +380,7 @@ def _request_model_json(*, prompt: str, input_data: dict, temperature: float, js
         raise OmniRouteError(
             "OmniRoute respondió con contenido que no es JSON válido.", category="omniroute.invalid_json"
         ) from None
+    _update_http_call(call_id, **_verified_provenance(response, body, model))
     try:
         choice = body["choices"][0]
         content = choice["message"]["content"]
@@ -464,6 +465,7 @@ def _repair_model_json(*, endpoint, model, headers, original, schema, input_toke
             compatible_payload = {key: value for key, value in payload.items() if key != "response_format"}
             response, call_id = _observed_post(endpoint, compatible_payload, headers, operation_id, stage, "repair_fallback")
         body = response.json()
+        _update_http_call(call_id, **_verified_provenance(response, body, model))
         choice = body["choices"][0]
         content = choice["message"]["content"]
         usage = body.get("usage") if isinstance(body, dict) else None
@@ -526,6 +528,23 @@ def _safe_model_name(value):
     return value if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_.:/-]{1,128}", value) else ""
 
 
+def _verified_provenance(response, body, requested_model):
+    """Trust matching per-response model fields, never the requested alias alone."""
+    headers = getattr(response, "headers", None)
+    header_model = headers.get("x-omniroute-model") if hasattr(headers, "get") else None
+    provider = headers.get("x-omniroute-provider") if hasattr(headers, "get") else None
+    body_model = body.get("model") if isinstance(body, dict) else None
+    model_pattern = r"@?[A-Za-z0-9][A-Za-z0-9_.:/-]{0,126}"
+    if not (isinstance(header_model, str) and re.fullmatch(model_pattern, header_model)
+            and header_model == body_model and header_model.casefold() != requested_model.casefold()
+            and not any(token in header_model.casefold() for token in ("sk-", "bearer", "token", "secret"))
+            and (not header_model.startswith("@") or "/" in header_model)):
+        return {}
+    safe_provider = provider if (isinstance(provider, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", provider)
+                                 and not any(token in provider.casefold() for token in ("sk-", "bearer", "token", "secret"))) else ""
+    return {"effective_model": header_model, "provider": safe_provider}
+
+
 def _safe_finish_reason(value):
     return value if isinstance(value, str) and value in {
         "stop", "length", "content_filter", "tool_calls", "function_call",
@@ -544,8 +563,9 @@ def _persist_http_call(fields):
     from django.db import transaction
     from .models import AIHTTPCall
     try:
-        with transaction.atomic():
-            return AIHTTPCall.objects.create(**fields).pk
+        alias = _metrics_database_alias()
+        with transaction.atomic(using=alias):
+            return AIHTTPCall.objects.using(alias).create(**fields).pk
     except Exception:
         logger.warning("omniroute_metrics_write_failed")
         return None
@@ -560,10 +580,22 @@ def _update_http_call(call_id, **fields):
     from django.db import transaction
     from .models import AIHTTPCall
     try:
-        with transaction.atomic():
-            AIHTTPCall.objects.filter(pk=call_id).update(**fields)
+        alias = _metrics_database_alias()
+        with transaction.atomic(using=alias):
+            AIHTTPCall.objects.using(alias).filter(pk=call_id).update(**fields)
     except Exception:
         logger.warning("omniroute_metrics_update_failed")
+
+
+def _metrics_database_alias():
+    from django.db import connections
+    connection = connections["default"]
+    # Django TestCase's private wrapping transaction is not application work.
+    if connection.vendor == "postgresql" and any(
+        not getattr(block, "_from_testcase", False) for block in connection.atomic_blocks
+    ):
+        return "ai_metrics"
+    return "default"
 
 
 @contextmanager

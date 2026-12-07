@@ -59,6 +59,7 @@ class HTTPCallTelemetryTests(TestCase):
         self.assertEqual(self.request_keywords().content, {'keywords': ['SQL']})
         self.assertIn('response_format', post.call_args_list[1].kwargs['json'])
         self.assertNotIn('response_format', post.call_args_list[2].kwargs['json'])
+        self.assertEqual([call.kwargs['json']['max_tokens'] for call in post.call_args_list], [512, 512, 512])
         calls = list(AIHTTPCall.objects.order_by('pk'))
         self.assertEqual([c.kind for c in calls], ['initial', 'repair', 'repair_fallback'])
         self.assertEqual(len({c.operation_id for c in calls}), 1)

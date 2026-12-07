@@ -204,6 +204,7 @@ class ModelJSONResponseTests(SimpleTestCase):
         self.assertEqual(post.call_count, 2)
         self.assertIn("response_format", post.call_args_list[0].kwargs["json"])
         self.assertNotIn("response_format", post.call_args_list[1].kwargs["json"])
+        self.assertEqual([call.kwargs["json"]["max_tokens"] for call in post.call_args_list], [2048, 2048])
 
     @override_settings(
         OMNIROUTE_BASE_URL="http://omniroute.internal/v1",

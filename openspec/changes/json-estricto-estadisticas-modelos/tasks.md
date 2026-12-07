@@ -11,6 +11,7 @@
 - [x] 2.1 Solicitar esquema estricto en todas las llamadas JSON y reparaciones, incluyendo la alternativa acotada por incompatibilidad explícita.
 - [x] 2.2 Preservar validadores de negocio, comparación de valores, límites de reparación y recuperación existente.
 - [x] 2.3 Probar todas las etapas, ruta incompatible, errores de transporte y reparaciones alteradas o ambiguas.
+- [ ] 2.4 Solicitar límites explícitos de salida por etapa, conservarlos en la alternativa y reparación y verificar el truncamiento con datos sintéticos en staging.
 
 ## 3. Métricas y administración
 

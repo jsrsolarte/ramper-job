@@ -6,6 +6,7 @@ resources:
   - ingress.yaml
 patches:
   - path: probes.patch.yaml
+  - path: worker-two-replicas.patch.yaml
   - target:
       kind: ConfigMap
       name: ramper-job-config

@@ -1,4 +1,5 @@
 from datetime import timedelta
+import uuid
 from unittest.mock import Mock, patch
 
 from django.contrib.auth import get_user_model
@@ -8,7 +9,7 @@ from django.utils import timezone
 
 from jobs.models import JobSourceStatus, Vacancy
 from matching.models import (
-    AICallAttempt, AnalysisSourceQuery, RUBRIC_VERSION, MatchingConfig,
+    AICallAttempt, AIHTTPCall, AnalysisSourceQuery, RUBRIC_VERSION, MatchingConfig,
     ProfileVacancyDiscovery, VacancyAnalysis,
 )
 from profiles.models import Profile, ProfileRevision
@@ -53,6 +54,14 @@ class OperationalRunTests(TestCase):
         self.assertFalse(OperationalRun.objects.filter(pk=old.pk).exists())
         self.assertTrue(OperationalRun.objects.filter(pk=recent.pk).exists())
 
+    def test_http_metrics_follow_operational_retention(self):
+        old = AIHTTPCall.objects.create(operation_id=uuid.uuid4(), stage="scoring", kind="initial", http_outcome="failed")
+        recent = AIHTTPCall.objects.create(operation_id=uuid.uuid4(), stage="scoring", kind="initial", http_outcome="failed")
+        AIHTTPCall.objects.filter(pk=old.pk).update(created_at=timezone.now() - timedelta(days=91))
+        cleanup_operational_history.run()
+        self.assertFalse(AIHTTPCall.objects.filter(pk=old.pk).exists())
+        self.assertTrue(AIHTTPCall.objects.filter(pk=recent.pk).exists())
+
     def test_retention_closes_runs_left_in_progress_after_worker_shutdown(self):
         stale = OperationalRun.objects.create(
             kind=OperationalRun.Kind.ANALYSIS,
@@ -80,6 +89,19 @@ class OperationalDashboardTests(TestCase):
     def setUp(self):
         self.staff = get_user_model().objects.create_superuser("operator", password="strong-pass")
         self.applicant = get_user_model().objects.create_user("applicant", password="strong-pass")
+
+    def test_http_model_statistics_show_unknown_and_preserve_access_control(self):
+        for outcome in ("valid", "invalid", "parsed"):
+            AIHTTPCall.objects.create(operation_id=uuid.uuid4(), stage="scoring", kind="initial",
+                                      requested_model="auto", http_outcome="succeeded", validation_outcome=outcome)
+        self.client.force_login(self.applicant)
+        self.assertEqual(self.client.get(reverse("operations:dashboard")).status_code, 403)
+        self.client.force_login(self.staff)
+        response = self.client.get(reverse("operations:dashboard"))
+        self.assertContains(response, "Desconocido")
+        row = next(iter(response.context["model_summary"]))
+        self.assertEqual((row["total"], row["valid"], row["invalid"], row["unknown"]), (3, 1, 1, 1))
+        self.assertEqual(row["valid_rate"], 33.3)
 
     def test_admin_center_shows_the_shared_search_schedule_states(self):
         from datetime import datetime

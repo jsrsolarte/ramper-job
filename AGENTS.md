@@ -26,7 +26,7 @@
 - `VERSION` es la fuente canónica de la próxima versión semántica de producción, sin prefijo `v`.
 - Al implementar un cambio de comportamiento o de interfaz, el agente debe actualizar `VERSION` antes de entregar el trabajo: PATCH para correcciones compatibles, MINOR para funcionalidad compatible y MAJOR para cambios incompatibles. No incrementar por cambios solo documentales ni cambiar la versión por una mera promoción.
 - En la respuesta final, indicar la versión elegida y el motivo del incremento. La etiqueta de GitHub para una liberación debe coincidir con `v` seguido del valor de `VERSION`.
-- Staging sigue identificándose por SHA de commit; no debe recibir el valor de `VERSION` como versión de producto.
+- La interfaz de staging muestra la versión SemVer de `VERSION`, igual que producción. Identificar por separado la imagen y el código probados mediante el SHA del commit o su digest.
 
 ## Estado actual de la configuración
 

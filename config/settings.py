@@ -1,4 +1,5 @@
 import os
+from copy import deepcopy
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -84,6 +85,10 @@ DATABASES = {
         "CONN_MAX_AGE": int(os.getenv("POSTGRES_CONN_MAX_AGE", "60")),
     }
 }
+# Independent connection to the same database so operational telemetry survives
+# an enclosing business rollback. Test databases mirror the isolated default.
+DATABASES["ai_metrics"] = deepcopy(DATABASES["default"])
+DATABASES["ai_metrics"]["TEST"] = {"MIRROR": "default"}
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},

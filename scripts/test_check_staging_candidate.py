@@ -1,7 +1,10 @@
 import importlib.util
+import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
+import textwrap
 import unittest
 
 SCRIPT = Path(__file__).with_name('check_staging_candidate.py')
@@ -80,6 +83,27 @@ class StagingCandidateTests(unittest.TestCase):
         self.commit('deploy(staging): candidate')
         self.assertFalse(self.check(self.base, self.run_git('rev-parse', 'HEAD')))
         self.assertFalse(self.check('0' * 40, self.run_git('rev-parse', 'HEAD')))
+
+    def test_both_staging_workflows_publish_semver_and_pin_the_tested_sha(self):
+        (self.path / 'VERSION').write_text('1.5.0\n')
+        self.commit('version')
+        candidate = self.run_git('rev-parse', 'HEAD')
+        workflows = Path(__file__).resolve().parents[1] / '.github' / 'workflows'
+        for filename, marker, end, env in (
+            ('ci.yml', "python3 - <<'PY'", 'PY', {'IMAGE_SHA': candidate, 'STAGING_VERSION': '1.5.0'}),
+            ('staging.yml', "python - <<'PYCODE'", 'PYCODE', {'CANDIDATE_SHA': candidate}),
+        ):
+            with self.subTest(workflow=filename):
+                self.pin.write_text('images:\n  - name: app\n    newTag: old\npatches:\n  - path: /data/APP_VERSION\n    value: old\n')
+                lines = (workflows / filename).read_text().splitlines()
+                start = next(i for i, line in enumerate(lines) if marker in line) + 1
+                stop = next(i for i in range(start, len(lines)) if lines[i].strip() == end)
+                code = textwrap.dedent('\n'.join(lines[start:stop]))
+                result = subprocess.run([sys.executable, '-c', code], cwd=self.path,
+                                        env={**os.environ, **env}, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn('newTag: ' + candidate, self.pin.read_text())
+                self.assertIn('value: 1.5.0', self.pin.read_text())
 
 
 if __name__ == '__main__':

@@ -6,13 +6,14 @@ resources:
   - ingress.yaml
 patches:
   - path: probes.patch.yaml
+  - path: worker-two-replicas.patch.yaml
   - target:
       kind: ConfigMap
       name: ramper-job-config
     patch: |-
       - op: replace
         path: /data/APP_VERSION
-        value: 1.5.1
+        value: 1.5.2
   - target:
       kind: ConfigMap
       name: ramper-job-config

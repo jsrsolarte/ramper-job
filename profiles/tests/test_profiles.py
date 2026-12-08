@@ -105,7 +105,10 @@ class ProfileRevisionTests(TestCase):
     @patch("matching.tasks.schedule_profile_analyses.delay")
     def test_reenabling_search_only_waits_for_normal_cycle(self, schedule_analysis, refresh_search):
         with TemporaryDirectory() as media_root, override_settings(MEDIA_ROOT=media_root):
-            profile = Profile.objects.create(owner=self.first_user, search_enabled=False)
+            profile = Profile.objects.create(
+                owner=self.first_user, search_enabled=False,
+                search_phrases=["Analista de datos"], locations=["Cali"],
+            )
             profile.cv_file.save("resume.pdf", SimpleUploadedFile("resume.pdf", b"cv"), save=True)
             self.client.force_login(self.first_user)
 
@@ -115,7 +118,7 @@ class ProfileRevisionTests(TestCase):
                     {
                         "search_enabled_submitted": "1",
                         "search_enabled": "on",
-                        "search_phrases": "Analista de procesos",
+                        "search_phrases": "Analista de datos",
                         "locations": "Cali",
                     },
                 )
@@ -189,7 +192,11 @@ class ProfileRevisionTests(TestCase):
         self.assertContains(response, "Cada frase debe contener al menos dos palabras.")
         self.assertContains(response, "Agrega al menos una ciudad o región")
         self.assertContains(response, 'aria-invalid="true"')
-        self.assertFalse(Profile.objects.filter(owner=self.first_user).exists())
+        profile = Profile.objects.get(owner=self.first_user)
+        self.assertEqual(profile.revision_number, 0)
+        self.assertEqual(profile.search_phrases, [])
+        self.assertEqual(profile.locations, [])
+        self.assertFalse(profile.revisions.exists())
 
     def test_phrase_word_count_keeps_hyphenated_terms_and_accepts_unicode_or_numbers(self):
         from profiles.forms import ProfileForm

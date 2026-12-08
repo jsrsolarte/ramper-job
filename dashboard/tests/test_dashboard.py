@@ -129,7 +129,7 @@ class DashboardPrivacyTests(TestCase):
         response = self.client.get(reverse("dashboard:home"))
 
         self.assertContains(response, 'role="status"')
-        self.assertContains(response, "no confirma desde qué ubicaciones se puede trabajar")
+        self.assertContains(response, "no confirma la modalidad o desde qué ubicaciones se puede trabajar")
         self.assertContains(response, "<dd>remoto</dd>")
 
     def test_dashboard_keeps_score_visible_and_communicates_organization_status(self):

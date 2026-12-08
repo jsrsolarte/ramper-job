@@ -24,7 +24,7 @@ TOUR_STEPS = (
     {
         "id": "phrases",
         "title": "Frases de búsqueda",
-        "text": "Agrega al menos una frase de búsqueda con dos o más palabras. La IA también puede proponer términos relacionados con tu CV; tú decides qué guardar.",
+        "text": "Agrega al menos una de tus frases de búsqueda y usa dos o más palabras por frase. La IA también puede proponer términos relacionados con tu CV; tú decides qué guardar.",
         "url_name": "profiles:edit",
         "target": "phrases",
     },

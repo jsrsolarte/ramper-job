@@ -3,7 +3,7 @@
 ## 1. Contratos y capacidad real
 
 - [x] 1.1 Inventariar llamadas que esperan JSON, sus validadores y la instrumentación actual.
-- [ ] 1.2 Comprobar con datos sintéticos qué metadatos de modelo, proveedor y finalización ofrece OmniRoute para `auto`, errores y alternativas, sin registrar contenido privado.
+- [x] 1.2 Comprobar con datos sintéticos qué metadatos de modelo, proveedor y finalización ofrece OmniRoute para `auto`, errores y alternativas, sin registrar contenido privado.
 - [x] 1.3 Definir esquemas estrictos por etapa y reparación, y documentar los límites de compatibilidad y atribución encontrados.
 
 ## 2. Solicitudes JSON
@@ -11,7 +11,7 @@
 - [x] 2.1 Solicitar esquema estricto en todas las llamadas JSON y reparaciones, incluyendo la alternativa acotada por incompatibilidad explícita.
 - [x] 2.2 Preservar validadores de negocio, comparación de valores, límites de reparación y recuperación existente.
 - [x] 2.3 Probar todas las etapas, ruta incompatible, errores de transporte y reparaciones alteradas o ambiguas.
-- [ ] 2.4 Solicitar límites explícitos de salida por etapa, conservarlos en la alternativa y reparación y verificar el truncamiento con datos sintéticos en staging.
+- [x] 2.4 Solicitar límites explícitos de salida por etapa, conservarlos en la alternativa y reparación y verificar el truncamiento con datos sintéticos en staging.
 
 ## 3. Métricas y administración
 

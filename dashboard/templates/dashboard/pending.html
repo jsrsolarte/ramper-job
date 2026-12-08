@@ -17,6 +17,7 @@
           <span class="pending-badge">Pendiente de análisis</span>
         </div>
         <h2>{{ analysis.vacancy.title }}</h2>
+        {% if analysis.location_coverage_unconfirmed %}<p class="notice notice-warning" role="status">La publicación no confirma la modalidad o desde qué ubicaciones se puede trabajar. Revisa esa condición con la empresa.</p>{% endif %}
         <p class="vacancy-published">
           <time datetime="{{ analysis.created_at|date:'c' }}" aria-label="Agregada a Por analizar el {{ analysis.created_at|date:'d/m/Y H:i' }}">
             Agregada a Por analizar · {{ analysis.created_at|date:'d/m/Y H:i' }}

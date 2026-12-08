@@ -23,7 +23,7 @@ from jobs.models import JobSourceStatus
 from matching.models import AICallAttempt, HISTORICAL_RUBRIC_CRITERIA_V2, RUBRIC_CRITERIA, VacancyAnalysis
 from operations.scheduling import next_periodic_refresh_schedule
 from profiles.models import Profile
-from profiles.locations import vacancy_location_is_eligible
+from profiles.locations import vacancy_location_eligibility, vacancy_location_is_eligible
 
 
 def _current_score_analyses(profile):
@@ -138,6 +138,9 @@ def home(request):
             )
         for analysis in analyses:
             vacancy = analysis.vacancy
+            analysis.location_coverage_unconfirmed = (
+                vacancy_location_eligibility(vacancy, analysis.profile_revision) == "unconfirmed"
+            )
             analysis.score_star_percent = score_star_percent(analysis.score)
             analysis.score_star_label = score_star_label(analysis.score)
             details = (vacancy.raw_data or {}).get("details") or {}
@@ -169,7 +172,7 @@ def home(request):
                 ("Ubicación", location or clean(vacancy.location) or "No informada"),
                 ("Salario", salary or "No informado"),
                 ("Tipo de contrato", clean(vacancy.contract_type) or clean(details.get("contract_type")) or "No informado"),
-                ("Modalidad", clean(details.get("modality")) or "No informada"),
+                ("Modalidad", clean(details.get("modality") or (vacancy.raw_data or {}).get("listing_facts", {}).get("modality")) or "No informada"),
             ]
             for label, key in (
                 ("Rango publicado", "list_salary"),
@@ -409,6 +412,9 @@ def pending(request):
                 analysis.failed_attempt_count = failed_attempts.get(analysis.vacancy_id, 0)
                 analysis.last_attempt_at = latest_attempts.get(analysis.pk)
                 vacancy = analysis.vacancy
+                analysis.location_coverage_unconfirmed = (
+                    vacancy_location_eligibility(vacancy, analysis.profile_revision) == "unconfirmed"
+                )
                 details = (vacancy.raw_data or {}).get("details") or {}
                 analysis.pending_fields = [
                     (label, value)

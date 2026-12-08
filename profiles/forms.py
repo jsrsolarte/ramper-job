@@ -1,5 +1,4 @@
 import json
-
 from django import forms
 
 from .models import Profile
@@ -28,13 +27,13 @@ class ProfileForm(forms.ModelForm):
     search_phrases = forms.CharField(
         required=False,
         label="Frases para buscar",
-        help_text="Agrega los cargos o áreas que te interesan. La IA propondrá términos relacionados con tu hoja de vida.",
+        help_text="Agrega al menos una frase de dos o más palabras, como «analista de datos». La IA propondrá términos relacionados con tu hoja de vida.",
         widget=forms.Textarea(attrs={"rows": 3, "data-chip-editor": "search_phrases"}),
     )
     locations = forms.CharField(
         required=False,
         label="Ubicaciones",
-        help_text="Agrega las ciudades o regiones donde aceptarías trabajar.",
+        help_text="Agrega al menos una ciudad o región donde aceptarías trabajar. Remoto indica modalidad, no ubicación.",
         widget=forms.Textarea(attrs={"rows": 2, "data-chip-editor": "locations"}),
     )
 
@@ -59,9 +58,25 @@ class ProfileForm(forms.ModelForm):
             value = self.initial.get(field_name, [])
             if isinstance(value, list):
                 self.initial[field_name] = "\n".join(value)
+            described_by = f"{field_name}-help"
+            self.fields[field_name].widget.attrs["aria-describedby"] = described_by
+            if self.is_bound and field_name in self.errors:
+                self.fields[field_name].widget.attrs.update({
+                    "aria-invalid": "true",
+                    "aria-describedby": f"{described_by} {field_name}-errors",
+                })
 
     def clean_search_phrases(self):
-        return self._clean_list_field(self.cleaned_data.get("search_phrases", ""), "frase", 100)
+        phrases = self._clean_list_field(self.cleaned_data.get("search_phrases", ""), "frase", 100)
+        invalid = [phrase for phrase in phrases if sum(
+            any(character.isalnum() for character in word)
+            for word in phrase.split()
+        ) < 2]
+        if invalid:
+            raise forms.ValidationError("Cada frase debe contener al menos dos palabras.")
+        if not phrases:
+            raise forms.ValidationError("Agrega al menos una frase de búsqueda.")
+        return phrases
 
     def clean_min_score(self):
         if "min_score" not in self.data:
@@ -77,7 +92,10 @@ class ProfileForm(forms.ModelForm):
         return self.cleaned_data.get("search_enabled", False)
 
     def clean_locations(self):
-        return self._clean_list_field(self.cleaned_data.get("locations", ""), "ubicación", 120)
+        locations = self._clean_list_field(self.cleaned_data.get("locations", ""), "ubicación", 120)
+        if not locations:
+            raise forms.ValidationError("Agrega al menos una ciudad o región, incluso si aceptas vacantes remotas.")
+        return locations
 
     @staticmethod
     def _clean_list_field(value, label, max_length):

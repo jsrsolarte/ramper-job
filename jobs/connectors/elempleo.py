@@ -311,6 +311,7 @@ class ElempleoConnector:
             "city": self._clean_value(city),
             "address": self._clean_value(address),
             "modality": self._clean_value(modality or self._find_modality(description)),
+            "modality_source": "visible_detail" if (modality or self._find_modality(description)) else None,
             "contract_type": self._clean_value(contract),
             "education": visible_facts.get("nivel educativo") or self._first_label(labels, "nivel educativo", "nivel de estudios", "formacion") or None,
             "experience": visible_facts.get("experiencia minima") or self._first_label(labels, "experiencia", "experiencia requerida", "experiencia minima") or None,

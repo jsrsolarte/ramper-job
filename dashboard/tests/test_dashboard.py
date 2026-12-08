@@ -118,6 +118,20 @@ class DashboardPrivacyTests(TestCase):
         result_ids = [analysis.pk for analysis in response.context["analyses"]]
         self.assertEqual(result_ids, [self.best.pk, self.lower.pk])
 
+    def test_remote_vacancy_warns_when_allowed_work_locations_are_unknown(self):
+        self.first_revision.remote_ok = True
+        self.first_revision.locations = ["Medellín"]
+        self.first_revision.save(update_fields=["remote_ok", "locations"])
+        self.best.vacancy.raw_data = {"details": {"modality": "remoto", "city": "Bogotá"}}
+        self.best.vacancy.save(update_fields=["raw_data"])
+        self.client.force_login(self.first)
+
+        response = self.client.get(reverse("dashboard:home"))
+
+        self.assertContains(response, 'role="status"')
+        self.assertContains(response, "no confirma desde qué ubicaciones se puede trabajar")
+        self.assertContains(response, "<dd>remoto</dd>")
+
     def test_dashboard_keeps_score_visible_and_communicates_organization_status(self):
         organization = VacancyOrganization.objects.create(
             vacancy=self.best.vacancy, matching_config=self.config, content_hash="dashboard-version",

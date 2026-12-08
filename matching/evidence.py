@@ -9,7 +9,10 @@ from django.db import transaction
 from profiles.extract import extract_revision_text
 from profiles.models import ProfileRevision
 
-from .client import OmniRouteError, request_model_keywords, request_model_profile_artifacts
+from .client import (
+    OmniRouteError, defer_http_metrics, mark_model_validation,
+    request_model_keywords, request_model_profile_artifacts,
+)
 from .models import ProfileEvidence, ProfileSearchTerms
 from .schemas import InvalidSearchKeywordsError, validate_search_keywords
 
@@ -160,8 +163,14 @@ def _merge_search_terms(profile_revision, suggestions):
     return merged
 
 
-@transaction.atomic
 def ensure_profile_artifacts(profile_revision, config):
+    # Flush request metrics after the transaction exits, including on rollback.
+    with defer_http_metrics():
+        return _ensure_profile_artifacts(profile_revision, config)
+
+
+@transaction.atomic
+def _ensure_profile_artifacts(profile_revision, config):
     """Return the current evidence and search terms, creating either only once."""
     revision = ProfileRevision.objects.select_for_update().select_related("profile").get(pk=profile_revision.pk)
     evidence = ProfileEvidence.objects.filter(
@@ -203,10 +212,12 @@ def ensure_profile_artifacts(profile_revision, config):
         try:
             facts, suggestions = validate_profile_artifacts(content, source_text)
         except InvalidSearchKeywordsError as exc:
+            mark_model_validation(response, valid=False)
             raise OmniRouteError(
                 "La extracción de evidencia no pasó la validación.",
                 category="evidence.invalid",
             ) from exc
+        mark_model_validation(response, valid=True)
         evidence = ProfileEvidence.objects.create(
             profile_revision=revision,
             extractor_version=EVIDENCE_EXTRACTOR_VERSION,
@@ -236,10 +247,12 @@ def ensure_profile_artifacts(profile_revision, config):
         try:
             suggestions = validate_search_keywords(content)
         except InvalidSearchKeywordsError as exc:
+            mark_model_validation(response, valid=False)
             raise OmniRouteError(
                 "Los términos sugeridos no pasaron la validación.",
                 category="evidence.search_terms_invalid",
             ) from exc
+        mark_model_validation(response, valid=True)
         terms = ProfileSearchTerms.objects.create(
             profile_revision=revision,
             matching_config=config,

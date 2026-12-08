@@ -7,12 +7,23 @@ from matching.client import (
     OmniRouteError,
     request_model_analysis,
     request_model_keywords,
+    request_model_organization,
     request_model_profile_artifacts,
     request_model_title_preselection,
 )
 
 
 class OmniRouteClientTests(SimpleTestCase):
+    @override_settings(OMNIROUTE_BASE_URL="http://omniroute.internal/v1", OMNIROUTE_API_KEY="",
+                       OMNIROUTE_MODEL="auto", OMNIROUTE_TIMEOUT_SECONDS=9)
+    @patch("matching.client.requests.post")
+    def test_organization_requests_explicit_output_budget(self, post):
+        response = Mock()
+        response.json.return_value = {"choices": [{"message": {"content": '{"summary":"test"}'}}]}
+        post.return_value = response
+        request_model_organization(vacancy={}, prompt="Organiza", parameters={})
+        self.assertEqual(post.call_args.kwargs["json"]["max_tokens"], 2048)
+
     @override_settings(
         OMNIROUTE_BASE_URL="http://omniroute.internal/v1",
         OMNIROUTE_API_KEY="test-secret",
@@ -45,9 +56,14 @@ class OmniRouteClientTests(SimpleTestCase):
         self.assertEqual(kwargs["timeout"], 9)
         self.assertEqual(kwargs["json"]["model"], "private-model")
         self.assertEqual(kwargs["json"]["temperature"], 0.2)
+        self.assertEqual(kwargs["json"]["max_tokens"], 2048)
         body = json.loads(kwargs["json"]["messages"][1]["content"])
         self.assertIn("profile_evidence", body)
         self.assertNotIn("cv", body)
+        example = body["response_format"]["score_breakdown"]["skills"]
+        self.assertIsInstance(example["score"], (int, float))
+        self.assertIsInstance(example["status"], str)
+        self.assertIsInstance(body["response_format"]["critical_requirements"][0]["status"], str)
 
     @override_settings(OMNIROUTE_BASE_URL="", OMNIROUTE_MODEL="")
     def test_missing_endpoint_or_model_is_reported(self):
@@ -108,7 +124,9 @@ class OmniRouteClientTests(SimpleTestCase):
 
         self.assertEqual(result.content, {"keywords": ["procesos"]})
         payload = post.call_args.kwargs["json"]
-        self.assertEqual(payload["messages"][0]["content"], "Propón términos de cargo")
+        self.assertEqual(payload["max_tokens"], 512)
+        self.assertIn("Propón términos de cargo", payload["messages"][0]["content"])
+        self.assertIn("exclusivamente un objeto JSON válido", payload["messages"][0]["content"])
         self.assertIn('"search_phrases": ["Analista de procesos en Bogotá"]', payload["messages"][1]["content"])
         self.assertIn('"keywords": ["string"]', payload["messages"][1]["content"])
         self.assertIn('"profile_evidence"', payload["messages"][1]["content"])
@@ -141,6 +159,7 @@ class OmniRouteClientTests(SimpleTestCase):
         self.assertEqual(result.content, {"facts": [], "keywords": ["Analista"]})
         self.assertEqual(result.input_tokens, 250)
         body = json.loads(post.call_args.kwargs["json"]["messages"][1]["content"])
+        self.assertEqual(post.call_args.kwargs["json"]["max_tokens"], 2048)
         self.assertEqual(body["cv"], "CV sintético con experiencia en SQL")
         self.assertIn('"source_excerpt"', post.call_args.kwargs["json"]["messages"][1]["content"])
 
@@ -171,6 +190,7 @@ class OmniRouteClientTests(SimpleTestCase):
         })
         self.assertEqual(result.input_tokens, 31)
         payload = post.call_args.kwargs["json"]
+        self.assertEqual(payload["max_tokens"], 2048)
         body = payload["messages"][1]["content"]
         prompt = payload["messages"][0]["content"]
         self.assertIn('"search_terms": ["Analista de procesos"]', body)

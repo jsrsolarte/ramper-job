@@ -1,0 +1,21 @@
+# Design
+
+## Context
+
+La puntuación recibe una rúbrica de cinco criterios y debe preservar todos los requisitos explícitos obligatorios. El modelo puede emplear tokens de salida en razonamiento y la longitud final no se conoce cuando ocurre un truncamiento.
+
+## Goals / Non-Goals
+
+**Goals:** solicitar 4.096 tokens para puntuación, reducir repeticiones mediante una instrucción versionada y conservar la validación y evidencias de la rúbrica.
+
+**Non-Goals:** modificar límites de otras etapas, selección de modelos o proveedores, cuotas, cálculos de puntuación, privacidad o resultados completados.
+
+## Decisions
+
+1. Mantener el esquema y sus campos; solicitar hasta tres razones y tres brechas breves, sin imponer un límite rígido que oculte requisitos obligatorios o rechace evidencia necesaria.
+2. Incrementar la versión de prompt y añadir la instrucción al prompt configurado mediante el mecanismo existente, preservando cambios administrativos. Los análisis pendientes con configuración anterior pueden reemplazarse y los completados permanecen históricos.
+3. Solicitar 4.096 tokens solo a `scoring`; conservar el límite en fallbacks y reparaciones de esa misma etapa. Un techo mayor no garantiza una respuesta completa y puede aumentar la duración y el consumo.
+
+## Risks / Trade-offs
+
+La concisión puede omitir matices; las pruebas deben cubrir la preservación de evidencias y todos los requisitos críticos. Los modelos no necesariamente obedecen el límite sugerido de razones y brechas. La comparación de calidad requiere evaluaciones representativas con datos sintéticos y no se infiere solo del éxito del esquema.

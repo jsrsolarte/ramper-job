@@ -19,3 +19,7 @@ La puntuación recibe una rúbrica de cinco criterios y debe preservar todos los
 ## Risks / Trade-offs
 
 La concisión puede omitir matices; las pruebas deben cubrir la preservación de evidencias y todos los requisitos críticos. Los modelos no necesariamente obedecen el límite sugerido de razones y brechas. La comparación de calidad requiere evaluaciones representativas con datos sintéticos y no se infiere solo del éxito del esquema.
+
+## Observación inicial en staging
+
+El 10 de diciembre se desplegó la imagen del commit `c88a3019ddd132b76f10d996c65d12de157df93d`, con web y Beat 1/1 y workers 2/2. Una comparación de dos solicitudes con los mismos datos ficticios usó el prompt anterior y 2.048 tokens, y después el prompt nuevo y 4.096; ambas terminaron como `omniroute.truncated` (6,6 y 11,8 segundos, respectivamente). Cada variante solo se ejecutó una vez y `auto` puede elegir modelos distintos, por lo que no permite atribuir una diferencia ni evaluar calidad. La prueba no escribió telemetría y no incluyó datos reales. Queda pendiente una comparación representativa y controlada antes de promover.

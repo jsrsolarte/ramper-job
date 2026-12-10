@@ -30,6 +30,13 @@ CONCISE_ANALYSIS_INSTRUCTION = (
     "Evita repetir la misma idea y omite contexto que no cambie el puntaje. Conserva cada campo requerido, "
     "toda evidencia necesaria para justificar puntajes y deducciones, y no inventes información."
 )
+COMPACT_SCORE_SUMMARY_INSTRUCTION = (
+    "En reasons y gaps incluye como máximo tres elementos en cada lista, con frases breves y concretas; "
+    "prioriza la información relevante para la decisión y evita repetir literalmente la evidencia del desglose. "
+    "Estas listas son un resumen: conserva en score_breakdown la evidencia necesaria para cada criterio y "
+    "enumera en critical_requirements todos los requisitos explícitos obligatorios, con su estado y evidencia, "
+    "aunque haya más de tres. No omitas evidencia que justifique una deducción ni inventes información."
+)
 CONCISE_ORGANIZATION_INSTRUCTION = (
     "Consolida ideas repetidas y conserva cada dato distinto que ayude a comparar la vacante. "
     "Omite comentarios auxiliares y explicaciones redundantes; no elimines categorías respaldadas "
@@ -50,7 +57,8 @@ EVIDENCE_STATUS_INSTRUCTION = (
 DEFAULT_ANALYSIS_PROMPT = (
     "Compara la hoja de vida y los criterios del perfil con los requisitos y responsabilidades de la vacante. "
     "Evalúa solo evidencia disponible; no inventes experiencia, requisitos ni credenciales. "
-    f"{CONCISE_ANALYSIS_INSTRUCTION} {CRITICAL_COMPLETENESS_INSTRUCTION} {EVIDENCE_STATUS_INSTRUCTION}"
+    f"{CONCISE_ANALYSIS_INSTRUCTION} {COMPACT_SCORE_SUMMARY_INSTRUCTION} "
+    f"{CRITICAL_COMPLETENESS_INSTRUCTION} {EVIDENCE_STATUS_INSTRUCTION}"
 )
 DEFAULT_ORGANIZATION_PROMPT = (
     "Organiza únicamente la información de la publicación. Devuelve JSON con summary (máximo 300 caracteres), "
@@ -97,8 +105,11 @@ def get_active_matching_config():
             _versioned_prompt(
                 _versioned_prompt(
                     _versioned_prompt(
-                        config.analysis_prompt if config else DEFAULT_ANALYSIS_PROMPT,
-                        CONCISE_ANALYSIS_INSTRUCTION,
+                        _versioned_prompt(
+                            config.analysis_prompt if config else DEFAULT_ANALYSIS_PROMPT,
+                            CONCISE_ANALYSIS_INSTRUCTION,
+                        ),
+                        COMPACT_SCORE_SUMMARY_INSTRUCTION,
                     ),
                     CRITICAL_COMPLETENESS_INSTRUCTION,
                 ),

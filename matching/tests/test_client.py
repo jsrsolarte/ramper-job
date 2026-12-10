@@ -2,6 +2,7 @@ import json
 from unittest.mock import Mock, patch
 
 from django.test import SimpleTestCase, override_settings
+from requests import HTTPError
 
 from matching.client import (
     OmniRouteError,
@@ -14,6 +15,20 @@ from matching.client import (
 
 
 class OmniRouteClientTests(SimpleTestCase):
+    @override_settings(OMNIROUTE_BASE_URL="http://omniroute.internal/v1", OMNIROUTE_API_KEY="",
+                       OMNIROUTE_MODEL="auto", OMNIROUTE_TIMEOUT_SECONDS=9)
+    @patch("matching.client.requests.post")
+    def test_scoring_fallback_keeps_expanded_budget(self, post):
+        rejected = Mock(status_code=400)
+        rejected.json.return_value = {"error": {"code": "unsupported_response_format"}}
+        rejected.raise_for_status.side_effect = HTTPError(response=rejected)
+        response = Mock()
+        response.json.return_value = {"choices": [{"message": {"content": '{"rubric_version":3}'}}]}
+        post.side_effect = [rejected, response]
+        request_model_analysis(profile_evidence=[], search_phrases=[], locations=[], remote_ok=False,
+                               vacancy={}, prompt="Sintético", parameters={})
+        self.assertEqual([call.kwargs["json"]["max_tokens"] for call in post.call_args_list], [4096, 4096])
+
     @override_settings(OMNIROUTE_BASE_URL="http://omniroute.internal/v1", OMNIROUTE_API_KEY="",
                        OMNIROUTE_MODEL="auto", OMNIROUTE_TIMEOUT_SECONDS=9)
     @patch("matching.client.requests.post")
@@ -56,7 +71,7 @@ class OmniRouteClientTests(SimpleTestCase):
         self.assertEqual(kwargs["timeout"], 9)
         self.assertEqual(kwargs["json"]["model"], "private-model")
         self.assertEqual(kwargs["json"]["temperature"], 0.2)
-        self.assertEqual(kwargs["json"]["max_tokens"], 2048)
+        self.assertEqual(kwargs["json"]["max_tokens"], 4096)
         body = json.loads(kwargs["json"]["messages"][1]["content"])
         self.assertIn("profile_evidence", body)
         self.assertNotIn("cv", body)

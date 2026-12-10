@@ -61,7 +61,7 @@ class ProfileRevisionTests(TestCase):
             profile = Profile.objects.create(
                 owner=self.first_user,
                 revision_number=1,
-                search_phrases=["Analista"],
+                search_phrases=["Analista de procesos"],
                 locations=["Cali"],
             )
             profile.cv_file.save("resume.pdf", SimpleUploadedFile("resume.pdf", b"cv"), save=True)
@@ -79,7 +79,7 @@ class ProfileRevisionTests(TestCase):
                     reverse("profiles:edit"),
                     {
                         "search_enabled_submitted": "1",
-                        "search_phrases": "Analista",
+                        "search_phrases": "Analista de procesos",
                         "locations": "Cali",
                     },
                 )
@@ -105,7 +105,10 @@ class ProfileRevisionTests(TestCase):
     @patch("matching.tasks.schedule_profile_analyses.delay")
     def test_reenabling_search_only_waits_for_normal_cycle(self, schedule_analysis, refresh_search):
         with TemporaryDirectory() as media_root, override_settings(MEDIA_ROOT=media_root):
-            profile = Profile.objects.create(owner=self.first_user, search_enabled=False)
+            profile = Profile.objects.create(
+                owner=self.first_user, search_enabled=False,
+                search_phrases=["Analista de datos"], locations=["Cali"],
+            )
             profile.cv_file.save("resume.pdf", SimpleUploadedFile("resume.pdf", b"cv"), save=True)
             self.client.force_login(self.first_user)
 
@@ -115,8 +118,8 @@ class ProfileRevisionTests(TestCase):
                     {
                         "search_enabled_submitted": "1",
                         "search_enabled": "on",
-                        "search_phrases": "",
-                        "locations": "",
+                        "search_phrases": "Analista de datos",
+                        "locations": "Cali",
                     },
                 )
 
@@ -131,7 +134,7 @@ class ProfileRevisionTests(TestCase):
         with TemporaryDirectory() as media_root, override_settings(MEDIA_ROOT=media_root):
             self.client.force_login(self.first_user)
             upload = SimpleUploadedFile("resume.pdf", b"private resume", content_type="application/pdf")
-            self.client.post(reverse("profiles:edit"), {"search_phrases": "", "locations": "", "cv_file": upload})
+            self.client.post(reverse("profiles:edit"), {"search_phrases": "Analista de datos", "locations": "Bogotá", "cv_file": upload})
 
             self.client.force_login(self.second_user)
             response = self.client.get(reverse("profiles:cv"))
@@ -144,14 +147,14 @@ class ProfileRevisionTests(TestCase):
             upload = SimpleUploadedFile("resume.pdf", b"private resume", content_type="application/pdf")
             self.client.post(
                 reverse("profiles:edit"),
-                {"search_phrases": "", "locations": "", "min_score": "8", "cv_file": upload},
+                {"search_phrases": "Analista de datos", "locations": "Bogotá", "min_score": "8", "cv_file": upload},
             )
             profile = Profile.objects.get(owner=self.first_user)
             self.assertEqual(profile.min_score, 8)
             self.assertEqual(profile.revisions.count(), 1)
 
             with self.captureOnCommitCallbacks(execute=True):
-                response = self.client.post(reverse("profiles:edit"), {"search_phrases": "", "locations": "", "min_score": "0"})
+                response = self.client.post(reverse("profiles:edit"), {"search_phrases": "Analista de datos", "locations": "Bogotá", "min_score": "0"})
 
         self.assertEqual(response.status_code, 302)
         profile.refresh_from_db()
@@ -174,7 +177,63 @@ class ProfileRevisionTests(TestCase):
     def test_minimum_accepts_only_whole_star_options(self):
         self.client.force_login(self.first_user)
         response = self.client.post(reverse("profiles:edit"), {
-            "search_phrases": "", "locations": "", "min_score": "3",
+            "search_phrases": "Analista de datos", "locations": "Bogotá", "min_score": "3",
         })
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Elige un mínimo entero entre 0 y 5 estrellas.")
+
+    def test_search_requirements_are_validated_on_server_and_errors_are_accessible(self):
+        self.client.force_login(self.first_user)
+        response = self.client.post(reverse("profiles:edit"), {
+            "search_phrases": "Analista\nAuxiliar de datos",
+            "locations": "",
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Cada frase debe contener al menos dos palabras.")
+        self.assertContains(response, "Agrega al menos una ciudad o región")
+        self.assertContains(response, 'aria-invalid="true"')
+        profile = Profile.objects.get(owner=self.first_user)
+        self.assertEqual(profile.revision_number, 0)
+        self.assertEqual(profile.search_phrases, [])
+        self.assertEqual(profile.locations, [])
+        self.assertFalse(profile.revisions.exists())
+
+    def test_phrase_word_count_keeps_hyphenated_terms_and_accepts_unicode_or_numbers(self):
+        from profiles.forms import ProfileForm
+
+        form = ProfileForm(data={
+            "search_phrases": "analista-data",
+            "locations": "Bogotá",
+        })
+        self.assertFalse(form.is_valid())
+        self.assertIn("search_phrases", form.errors)
+
+        form = ProfileForm(data={
+            "search_phrases": "analítica 365",
+            "locations": "Bogotá",
+        })
+        self.assertNotIn("search_phrases", form.errors)
+
+    def test_incomplete_existing_profile_is_preserved_until_a_valid_save(self):
+        with TemporaryDirectory() as media_root, override_settings(MEDIA_ROOT=media_root):
+            profile = Profile.objects.create(owner=self.first_user, search_phrases=["Analista"], locations=[])
+            profile.cv_file.save("resume.pdf", SimpleUploadedFile("resume.pdf", b"cv"), save=True)
+            self.client.force_login(self.first_user)
+
+            response = self.client.post(reverse("profiles:edit"), {
+                "search_phrases": "Analista",
+                "locations": "",
+            })
+            profile.refresh_from_db()
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(profile.search_phrases, ["Analista"])
+            self.assertEqual(profile.locations, [])
+
+            response = self.client.post(reverse("profiles:edit"), {
+                "search_phrases": "Analista de datos",
+                "locations": "Cali",
+            })
+            self.assertEqual(response.status_code, 302)
+            profile.refresh_from_db()
+            self.assertEqual(profile.search_phrases, ["Analista de datos"])
+            self.assertEqual(profile.locations, ["Cali"])

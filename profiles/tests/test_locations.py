@@ -1,7 +1,10 @@
 from django.test import SimpleTestCase
 from types import SimpleNamespace
 
-from profiles.locations import BOGOTA_AREA, MEDELLIN_AREA, expand_locations, vacancy_location_is_eligible
+from profiles.locations import (
+    BOGOTA_AREA, MEDELLIN_AREA, expand_locations,
+    vacancy_location_eligibility, vacancy_location_is_eligible,
+)
 
 
 class LocationExpansionTests(SimpleTestCase):
@@ -47,3 +50,32 @@ class LocationExpansionTests(SimpleTestCase):
         self.assertTrue(vacancy_location_is_eligible(vacancy, profile))
         vacancy.raw_data = {"details": {}}
         self.assertFalse(vacancy_location_is_eligible(vacancy, profile))
+
+    def test_remote_listing_city_is_not_treated_as_work_location(self):
+        profile = SimpleNamespace(locations=["Medellín"], remote_ok=True)
+        vacancy = SimpleNamespace(
+            location="Bogotá",
+            raw_data={"details": {"modality": "remoto", "city": "Bogotá"}},
+        )
+        self.assertEqual(vacancy_location_eligibility(vacancy, profile), "unconfirmed")
+        self.assertTrue(vacancy_location_is_eligible(vacancy, profile))
+
+    def test_explicit_remote_coverage_matches_or_excludes_profile_location(self):
+        profile = SimpleNamespace(locations=["Medellín"], remote_ok=True)
+        vacancy = SimpleNamespace(
+            location="Bogotá",
+            raw_data={"details": {"modality": "teletrabajo", "remote_coverage": "Colombia"}},
+        )
+        self.assertEqual(vacancy_location_eligibility(vacancy, profile), "compatible")
+        vacancy.raw_data["details"]["remote_coverage"] = ["Antioquia"]
+        self.assertEqual(vacancy_location_eligibility(vacancy, profile), "compatible")
+        vacancy.raw_data["details"]["remote_coverage"] = ["Solo Bogotá"]
+        self.assertEqual(vacancy_location_eligibility(vacancy, profile), "incompatible")
+
+    def test_conflicting_modality_is_not_treated_as_confirmed(self):
+        profile = SimpleNamespace(locations=["Medellín"], remote_ok=True)
+        vacancy = SimpleNamespace(location="Bogotá", raw_data={
+            "listing_facts": {"modality": "remoto", "modality_conflict": True},
+            "details": {"modality": "presencial", "city": "Bogotá"},
+        })
+        self.assertEqual(vacancy_location_eligibility(vacancy, profile), "unconfirmed")

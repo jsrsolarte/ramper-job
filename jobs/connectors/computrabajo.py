@@ -237,6 +237,7 @@ class ComputrabajoConnector:
             "contract_type": contract,
             "location": location,
             "modality": modality,
+            "modality_source": "visible_summary" if modality else None,
             "requirements": requirements,
             "responsibilities": responsibilities,
         }

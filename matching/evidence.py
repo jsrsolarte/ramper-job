@@ -16,8 +16,10 @@ from .client import (
 from .models import ProfileEvidence, ProfileSearchTerms
 from .schemas import InvalidSearchKeywordsError, validate_search_keywords
 
-EVIDENCE_EXTRACTOR_VERSION = 1
-MAX_EVIDENCE_FACTS = 80
+EVIDENCE_EXTRACTOR_VERSION = 2
+MAX_EVIDENCE_FACTS = 240
+MAX_EVIDENCE_FACTS_PER_CHUNK = 80
+MAX_EVIDENCE_CHUNK_CHARS = 10000
 EVIDENCE_EXTRACTION_PROMPT = """
 Extrae hechos laborales concretos respaldados por el CV: experiencia, habilidades,
 logros, estudios y certificaciones. Cada hecho debe incluir un fragmento copiado
@@ -37,11 +39,12 @@ EVIDENCE_KEYWORDS_INSTRUCTION = (
     "términos laborales respaldados por sus hechos; no infieras atributos personales."
 )
 PROFILE_EVIDENCE_ANALYSIS_INSTRUCTION = (
-    "profile_evidence contiene hechos laborales seleccionados de la revisión vigente del CV. "
+    "profile_evidence contiene la representación compacta completa de hechos laborales disponibles "
+    "de la revisión vigente del CV, clasificada por criterio aplicable. "
     "Cada hecho conserva un source_excerpt literal para comprobar su origen. Evalúa solo esos hechos "
-    "y las preferencias entregadas; no inventes datos ni trates la ausencia en una selección inicial "
-    "como ausencia en el CV. La selección ya se amplió con la representación compacta cuando faltaba "
-    "contexto para un criterio. No uses evidencia del perfil para organizar la publicación."
+    "y las preferencias entregadas; revisa todos los hechos pertinentes antes de concluir que no hay "
+    "respaldo. No inventes datos ni afirmes que algo falta en el CV si la extracción reportó un límite "
+    "o una falla. No uses evidencia del perfil para organizar la publicación."
 )
 
 _ALLOWED_CATEGORIES = {"experience", "skill", "achievement", "education", "certification"}
@@ -78,7 +81,7 @@ def validate_profile_artifacts(payload, source_text):
     if not isinstance(payload, dict) or set(payload) != {"facts", "keywords"}:
         raise InvalidSearchKeywordsError("La extracción de evidencia no cumple el esquema esperado.")
     raw_facts = payload.get("facts")
-    if not isinstance(raw_facts, list) or len(raw_facts) > MAX_EVIDENCE_FACTS:
+    if not isinstance(raw_facts, list) or len(raw_facts) > MAX_EVIDENCE_FACTS_PER_CHUNK:
         raise InvalidSearchKeywordsError("La extracción de evidencia contiene una lista no válida.")
 
     normalized_source = normalized_text(source_text)
@@ -163,6 +166,23 @@ def _merge_search_terms(profile_revision, suggestions):
     return merged
 
 
+def _evidence_chunks(source_text):
+    """Split the full extracted CV into bounded chunks without dropping characters."""
+    remaining = source_text
+    chunks = []
+    while len(remaining) > MAX_EVIDENCE_CHUNK_CHARS:
+        boundary = remaining.rfind("\n", 0, MAX_EVIDENCE_CHUNK_CHARS + 1)
+        if boundary < MAX_EVIDENCE_CHUNK_CHARS // 2:
+            boundary = MAX_EVIDENCE_CHUNK_CHARS
+        else:
+            boundary += 1
+        chunks.append(remaining[:boundary])
+        remaining = remaining[boundary:]
+    if remaining:
+        chunks.append(remaining)
+    return chunks
+
+
 def ensure_profile_artifacts(profile_revision, config):
     # Flush request metrics after the transaction exits, including on rollback.
     with defer_http_metrics():
@@ -185,6 +205,11 @@ def _ensure_profile_artifacts(profile_revision, config):
     if evidence is None:
         try:
             source_text = extract_revision_text(revision)
+        except ValueError as exc:
+            raise OmniRouteError(
+                "No se pudo leer completamente el CV dentro del límite admitido.",
+                category="evidence.source_limit",
+            ) from exc
         except Exception:
             raise OmniRouteError(
                 "No se pudo leer el CV de la revisión vigente.",
@@ -200,31 +225,44 @@ def _ensure_profile_artifacts(profile_revision, config):
             config.search_prompt,
             SEARCH_TERMS_INSTRUCTION,
         ))
-        response = request_model_profile_artifacts(
-            profile_text=source_text,
-            search_phrases=revision.search_phrases,
-            locations=revision.locations,
-            remote_ok=revision.remote_ok,
-            prompt=prompt,
-            parameters=config.parameters,
-        )
-        content = getattr(response, "content", response)
-        try:
-            facts, suggestions = validate_profile_artifacts(content, source_text)
-        except InvalidSearchKeywordsError as exc:
-            mark_model_validation(response, valid=False)
+        facts, suggestions = [], []
+        input_tokens = output_tokens = 0
+        for chunk in _evidence_chunks(source_text):
+            response = request_model_profile_artifacts(
+                profile_text=chunk,
+                search_phrases=revision.search_phrases,
+                locations=revision.locations,
+                remote_ok=revision.remote_ok,
+                prompt=prompt,
+                parameters=config.parameters,
+            )
+            content = getattr(response, "content", response)
+            try:
+                chunk_facts, chunk_suggestions = validate_profile_artifacts(content, chunk)
+            except InvalidSearchKeywordsError as exc:
+                mark_model_validation(response, valid=False)
+                raise OmniRouteError(
+                    "La extracción de una parte del CV no pasó la validación.",
+                    category="evidence.invalid",
+                ) from exc
+            mark_model_validation(response, valid=True)
+            facts.extend(chunk_facts)
+            suggestions.extend(chunk_suggestions)
+            input_tokens += getattr(response, "input_tokens", None) or 0
+            output_tokens += getattr(response, "output_tokens", None) or 0
+        if len(facts) > MAX_EVIDENCE_FACTS:
             raise OmniRouteError(
-                "La extracción de evidencia no pasó la validación.",
-                category="evidence.invalid",
-            ) from exc
-        mark_model_validation(response, valid=True)
+                "La evidencia extraída supera el máximo que se puede revisar en una sola evaluación.",
+                category="evidence.coverage_limit",
+            )
+        suggestions = list(dict.fromkeys(suggestions))[:5]
         evidence = ProfileEvidence.objects.create(
             profile_revision=revision,
             extractor_version=EVIDENCE_EXTRACTOR_VERSION,
             source_sha256=hashlib.sha256(source_text.encode("utf-8")).hexdigest(),
             facts=facts,
-            input_tokens=getattr(response, "input_tokens", None),
-            output_tokens=getattr(response, "output_tokens", None),
+            input_tokens=input_tokens or None,
+            output_tokens=output_tokens or None,
         )
         if terms is None:
             terms = ProfileSearchTerms.objects.create(
@@ -286,7 +324,7 @@ def _tokens(value):
 
 
 def select_evidence_for_vacancy(facts, vacancy, search_phrases=()):
-    """Select relevant facts, widening to the compact profile when coverage is weak."""
+    """Send the complete compact evidence set so weak lexical matches cannot hide facts."""
     facts = list(facts or [])
     if not facts:
         return []
@@ -333,24 +371,10 @@ def select_evidence_for_vacancy(facts, vacancy, search_phrases=()):
         applicable = criterion not in {"education", "profile_criteria"} or bool(query)
         if criterion == "education" and not credential_signal:
             applicable = False
-        ranked = []
-        for index, fact in enumerate(facts):
-            if fact.get("category") not in allowed_categories:
-                continue
-            fact_terms = _tokens(" ".join((fact.get("statement", ""), fact.get("source_excerpt", ""), *fact.get("normalized_terms", []))))
-            overlap = len(query & fact_terms)
-            if overlap:
-                ranked.append((overlap, index))
-        chosen = [index for _score, index in sorted(ranked, key=lambda item: (-item[0], item[1]))[:8]]
-        if applicable and len(chosen) < 2:
-            # A weak match is not evidence of absence. Expand through every remaining
-            # compact fact in the relevant rubric categories before scoring.
-            fallback = [
-                index for index, fact in enumerate(facts)
-                if index not in chosen and fact.get("category") in allowed_categories
-            ]
-            chosen.extend(fallback)
-        selected_by_criterion[criterion] = chosen
+        selected_by_criterion[criterion] = [
+            index for index, fact in enumerate(facts)
+            if applicable and fact.get("category") in allowed_categories
+        ]
 
     included = sorted({index for indices in selected_by_criterion.values() for index in indices})
     return [

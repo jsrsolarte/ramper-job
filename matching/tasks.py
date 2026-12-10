@@ -293,6 +293,7 @@ def analyze_vacancy_for_profile(self, analysis_id):
             "salary": analysis.vacancy.salary,
             "contract_type": analysis.vacancy.contract_type,
             "details": (analysis.vacancy.raw_data or {}).get("details", {}),
+            "listing_facts": (analysis.vacancy.raw_data or {}).get("listing_facts", {}),
             "url": analysis.vacancy.original_url,
         }
         selected_evidence = select_evidence_for_vacancy(
@@ -425,7 +426,9 @@ def _vacancy_organization_payload(vacancy):
     return {
         "source": vacancy.source, "title": vacancy.title, "company": vacancy.company,
         "location": vacancy.location, "description": vacancy.description, "salary": vacancy.salary,
-        "contract_type": vacancy.contract_type, "details": details, "url": vacancy.original_url,
+        "contract_type": vacancy.contract_type, "details": details,
+        "listing_facts": (vacancy.raw_data or {}).get("listing_facts", {}),
+        "url": vacancy.original_url,
     }
 
 

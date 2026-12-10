@@ -13,9 +13,13 @@ from pypdf import PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
 from matching.client import ModelCallResult, OmniRouteError
-from matching.evidence import ensure_profile_artifacts, select_evidence_for_vacancy, validate_profile_artifacts
+from matching.evidence import (
+    MAX_EVIDENCE_CHUNK_CHARS, _evidence_chunks,
+    ensure_profile_artifacts, select_evidence_for_vacancy, validate_profile_artifacts,
+)
 from matching.models import MatchingConfig, ProfileEvidence, ProfileSearchTerms
 from matching.schemas import InvalidSearchKeywordsError
+from profiles.extract import MAX_CV_TEXT_CHARS, extract_revision_text
 from profiles.models import Profile, ProfileRevision
 
 
@@ -100,6 +104,13 @@ class VacancyEvidenceSelectionTests(SimpleTestCase):
             },
         ]
 
+    def test_long_cv_is_split_without_dropping_or_overlapping_text(self):
+        source = ("Bloque de experiencia y logros.\n" * 600) + ("Fin de trayectoria. " * 300)
+        chunks = _evidence_chunks(source)
+        self.assertGreater(len(chunks), 1)
+        self.assertTrue(all(0 < len(chunk) <= MAX_EVIDENCE_CHUNK_CHARS for chunk in chunks))
+        self.assertEqual("".join(chunks), source)
+
     def test_matches_normalized_terms_and_reads_nested_mandatory_requirements(self):
         selected = select_evidence_for_vacancy(
             self.facts,
@@ -128,6 +139,15 @@ class VacancyEvidenceSelectionTests(SimpleTestCase):
 
         self.assertEqual({fact["id"] for fact in selected}, {fact["id"] for fact in self.facts})
         self.assertTrue(all(fact["criteria"] for fact in selected))
+
+    def test_two_superficial_matches_do_not_hide_late_critical_evidence(self):
+        vacancy = {
+            "title": "SQL analista", "description": "SQL analista",
+            "details": {"requirements": ["Formación profesional"]},
+        }
+        selected = select_evidence_for_vacancy(self.facts, vacancy)
+        self.assertEqual({fact["id"] for fact in selected}, {fact["id"] for fact in self.facts})
+        self.assertIn("education", next(fact for fact in selected if fact["id"] == "f2")["criteria"])
 
     def test_representative_profile_compact_payload_reduces_estimated_tokens_and_keeps_critical_facts(self):
         # Synthetic representative CV; estimate is used only as a local comparison proxy.
@@ -270,6 +290,47 @@ class ProfileEvidenceExtractionTests(TestCase):
         self._extract_from_document(
             "pdf", _pdf_bytes, "Experiencia: Automatizó informes con SQL. 2022.",
         )
+
+    def test_docx_table_content_is_read_in_document_order(self):
+        document = Document()
+        document.add_paragraph("Experiencia inicial")
+        table = document.add_table(rows=1, cols=2)
+        table.cell(0, 0).text = "Certificación"
+        table.cell(0, 1).text = "Scrum Master"
+        document.add_paragraph("Experiencia final")
+        output = BytesIO()
+        document.save(output)
+        with TemporaryDirectory() as media_root, override_settings(MEDIA_ROOT=media_root):
+            saved_path = self._save_file("profiles/test/cv/table.docx", output.getvalue())
+            self.revision.cv_file_path = saved_path
+            text = extract_revision_text(self.revision)
+        self.assertLess(text.index("Experiencia inicial"), text.index("Certificación"))
+        self.assertLess(text.index("Certificación"), text.index("Experiencia final"))
+        self.assertIn("Scrum Master", text)
+
+    def test_oversized_cv_is_rejected_instead_of_silently_truncated(self):
+        with TemporaryDirectory() as media_root, override_settings(MEDIA_ROOT=media_root):
+            saved_path = self._save_file(
+                "profiles/test/cv/large.docx", _docx_bytes("X" * (MAX_CV_TEXT_CHARS + 1)),
+            )
+            self.revision.cv_file_path = saved_path
+            with self.assertRaisesRegex(ValueError, "límite de lectura verificable"):
+                extract_revision_text(self.revision)
+
+    @patch("matching.evidence.extract_revision_text", return_value="A" * (MAX_EVIDENCE_CHUNK_CHARS + 1))
+    @patch("matching.evidence.request_model_profile_artifacts")
+    def test_all_cv_chunks_are_validated_before_evidence_is_saved(self, extract_artifacts, read_cv):
+        extract_artifacts.side_effect = [
+            ModelCallResult(content={"facts": [], "keywords": []}, input_tokens=100, output_tokens=20),
+            OmniRouteError("respuesta inválida", category="response.invalid_json"),
+        ]
+
+        with self.assertRaises(OmniRouteError):
+            ensure_profile_artifacts(self.revision, self.config)
+
+        self.assertFalse(ProfileEvidence.objects.filter(profile_revision=self.revision).exists())
+        self.assertFalse(ProfileSearchTerms.objects.filter(profile_revision=self.revision).exists())
+        self.assertEqual(extract_artifacts.call_count, 2)
 
     def test_untraceable_model_fact_is_rejected(self):
         with self.assertRaises(InvalidSearchKeywordsError):

@@ -396,12 +396,11 @@ def _request_model_json(*, prompt: str, input_data: dict, temperature: float, js
     _update_http_call(call_id, **_verified_provenance(response, body, model))
     try:
         choice = body["choices"][0]
-        content = choice["message"]["content"]
     except (KeyError, IndexError, TypeError):
         _update_http_call(call_id, validation_outcome="format_error", error_category="omniroute.invalid_shape")
         logger.warning("omniroute_request_failed category=invalid_shape")
         raise OmniRouteError("OmniRoute devolvió una respuesta incompleta.", category="omniroute.invalid_shape") from None
-    if not isinstance(content, (str, dict)):
+    if not isinstance(choice, dict):
         _update_http_call(call_id, validation_outcome="format_error", error_category="omniroute.invalid_shape")
         logger.warning("omniroute_request_failed category=invalid_shape")
         raise OmniRouteError("OmniRoute devolvió una respuesta incompleta.", category="omniroute.invalid_shape")
@@ -417,6 +416,14 @@ def _request_model_json(*, prompt: str, input_data: dict, temperature: float, js
             "OmniRoute devolvió una respuesta truncada.", category="omniroute.truncated",
             call_duration_ms=_duration_ms(call_started), input_tokens=input_tokens, output_tokens=output_tokens,
         )
+    try:
+        content = choice["message"]["content"]
+    except (KeyError, TypeError):
+        content = None
+    if not isinstance(content, (str, dict)):
+        _update_http_call(call_id, validation_outcome="format_error", error_category="omniroute.invalid_shape")
+        logger.warning("omniroute_request_failed category=invalid_shape")
+        raise OmniRouteError("OmniRoute devolvió una respuesta incompleta.", category="omniroute.invalid_shape")
     try:
         parsed_content, format_action = parse_model_json_object_with_action(content)
     except ModelJSONParseError as exc:

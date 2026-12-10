@@ -31,7 +31,7 @@ JSON_OUTPUT_INSTRUCTION = (
 # max_tokens; that is insufficient for evidence and rubric responses. These
 # ceilings bound cost without requiring every provider to use the full budget.
 OUTPUT_TOKEN_LIMITS = {
-    "scoring": 2048,
+    "scoring": 4096,
     "organization": 2048,
     "profile_evidence": 2048,
     "keywords": 512,

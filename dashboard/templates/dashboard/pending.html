@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load vacancy_links %}
 {% block title %}Vacantes por analizar · Jobs{% endblock %}
 {% block content %}
 <section class="hero" data-tour="dashboard-content">
@@ -39,7 +40,7 @@
         {% endif %}
         <footer class="card-footer">
           <span class="source-label">Fuente · {{ analysis.vacancy.source }}</span>
-          {% if analysis.vacancy.original_url %}<a class="button" href="{{ analysis.vacancy.original_url }}" target="_blank" rel="noopener noreferrer">Ver publicación original ↗</a>{% endif %}
+          {% if analysis.vacancy.original_url %}<a class="button" href="{{ analysis.vacancy|application_url }}" target="_blank" rel="noopener noreferrer">Ver publicación original ↗</a>{% endif %}
         </footer>
       </article>
     {% endfor %}

@@ -433,7 +433,8 @@ class DashboardPrivacyTests(TestCase):
         self.first_profile.revision_number = 2
         self.first_profile.save(update_fields=["revision_number"])
         current = Vacancy.objects.create(
-            source="elempleo_co", title="Pendiente vigente", original_url="https://jobs.example.test/current-pending"
+            source="elempleo_co", title="Pendiente vigente",
+            original_url="https://www.elempleo.com/co/ofertas-trabajo/current-pending"
         )
         old_revision = Vacancy.objects.create(
             source="elempleo_co", title="Pendiente anterior", original_url="https://jobs.example.test/old-pending"
@@ -463,6 +464,10 @@ class DashboardPrivacyTests(TestCase):
             [current_analysis.pk],
         )
         self.assertContains(response, "Pendiente vigente")
+        self.assertContains(
+            response,
+            "https://www.elempleo.com/co/ofertas-trabajo/current-pending?origen=ramper",
+        )
         self.assertNotContains(response, "Pendiente anterior")
         self.assertNotContains(response, "Pendiente ajena")
 

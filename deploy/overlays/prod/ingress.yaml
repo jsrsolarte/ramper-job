@@ -14,6 +14,6 @@ spec:
             pathType: Prefix
             backend:
               service:
-                name: ramper-job-web
+                name: ramper-job-proxy
                 port:
-                  number: 8000
+                  number: 8080

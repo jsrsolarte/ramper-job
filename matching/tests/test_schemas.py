@@ -175,6 +175,25 @@ class AnalysisSchemaTests(TestCase):
         self.assertEqual(result["score"], Decimal("5"))
         self.assertEqual(result["deductions"], [])
 
+    def test_more_than_three_mandatory_requirements_are_preserved(self):
+        requirements = [
+            {"requirement": f"Requisito obligatorio {n}", "status": "sin_evidencia", "evidence": ""}
+            for n in range(5)
+        ]
+        result = validate_v3({
+            "rubric_version": RUBRIC_VERSION,
+            "score_breakdown": {
+                "skills": {"score": 2, "status": "cumple", "evidence": "Experiencia directa"},
+                "experience": {"score": 1, "status": "cumple", "evidence": "Experiencia"},
+                "alignment": {"score": 1, "status": "cumple", "evidence": "Sector"},
+                "education": {"score": 0.5, "status": "no_aplica", "evidence": "No requerido"},
+                "profile_criteria": {"score": 0.5, "status": "no_aplica", "evidence": "No requerido"},
+            },
+            "critical_requirements": requirements,
+            "reasons": [], "gaps": [],
+        })
+        self.assertEqual(result["critical_requirements"], requirements)
+
     def test_critical_requirement_boundaries_and_statuses_match_the_prompt(self):
         base = {
             "rubric_version": RUBRIC_VERSION,

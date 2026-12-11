@@ -70,7 +70,7 @@ class ProfileSearchTermsModelTests(TestCase):
     @patch("matching.evidence.request_model_keywords")
     def test_existing_terms_are_reused_for_same_revision_and_config(self, keywords, extraction):
         ProfileEvidence.objects.create(
-            profile_revision=self.revision, extractor_version=1,
+            profile_revision=self.revision, extractor_version=2,
             source_sha256="a" * 64, facts=[],
         )
         ProfileSearchTerms.objects.create(

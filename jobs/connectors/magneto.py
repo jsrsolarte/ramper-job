@@ -321,6 +321,8 @@ class MagnetoConnector:
             location = next((value for value in reversed(values) if value != salary and value != contract_type), None)
             published_node = card.select_one('[class*="published"]')
             raw_data = {}
+            if cls._normalize(location) in {"remoto", "teletrabajo"}:
+                raw_data["listing_facts"] = {"modality": "remoto", "modality_source": "listing_card"}
             if published_node:
                 publication = cls._clean(published_node.get_text(" ", strip=True))
                 if publication and cls._normalize(publication) not in {
@@ -366,6 +368,11 @@ class MagnetoConnector:
         title = cls._clean(structured.get("title")) or cls._clean(title_node.get_text(" ", strip=True) if title_node else None)
         organization = structured.get("hiringOrganization") or {}
         company = cls._clean(organization.get("name")) if isinstance(organization, dict) else None
+        structured_modality = str(structured.get("jobLocationType") or "").casefold()
+        modality = "remoto" if structured_modality == "telecommute" else cls._first_matching(
+            cls._labeled_sections(main), "modalidad"
+        )
+        modality_source = "jobposting" if structured_modality == "telecommute" else "visible_label"
 
         locations = []
         raw_locations = structured.get("jobLocation") or []
@@ -420,6 +427,9 @@ class MagnetoConnector:
             "canonical_url": canonical,
             "canonical_url_invalid": canonical_invalid,
             "locations": locations,
+            "modality": modality,
+            "modality_source": modality_source if modality else None,
+            "remote_coverage": structured.get("applicantLocationRequirements"),
             "contract_type": cls._first_matching(labeled, "tipo de contrato"),
             "employment_type": structured.get("employmentType"),
             "salary_observations": salary_values,
@@ -475,6 +485,18 @@ class MagnetoConnector:
         )
         raw_data = dict(listing.raw_data or {})
         raw_data["details"] = details
+        listing_modality = (raw_data.get("listing_facts") or {}).get("modality")
+        detail_modality = details.get("modality")
+        if listing_modality and detail_modality:
+            from profiles.locations import _modality_kind
+
+            listing_kind = _modality_kind(listing_modality)
+            detail_kind = _modality_kind(detail_modality)
+            if listing_kind != "unknown" and detail_kind != "unknown" and listing_kind != detail_kind:
+                raw_data["listing_facts"] = {
+                    **(raw_data.get("listing_facts") or {}),
+                    "modality_conflict": True,
+                }
         raw_data["details_fetch"] = {
             "status": "identity_ambiguous" if identity_conflict else "confirmed",
             "requested_url": listing.original_url,

@@ -118,6 +118,20 @@ class DashboardPrivacyTests(TestCase):
         result_ids = [analysis.pk for analysis in response.context["analyses"]]
         self.assertEqual(result_ids, [self.best.pk, self.lower.pk])
 
+    def test_remote_vacancy_warns_when_allowed_work_locations_are_unknown(self):
+        self.first_revision.remote_ok = True
+        self.first_revision.locations = ["Medellín"]
+        self.first_revision.save(update_fields=["remote_ok", "locations"])
+        self.best.vacancy.raw_data = {"details": {"modality": "remoto", "city": "Bogotá"}}
+        self.best.vacancy.save(update_fields=["raw_data"])
+        self.client.force_login(self.first)
+
+        response = self.client.get(reverse("dashboard:home"))
+
+        self.assertContains(response, 'role="status"')
+        self.assertContains(response, "no confirma la modalidad o desde qué ubicaciones se puede trabajar")
+        self.assertContains(response, "<dd>remoto</dd>")
+
     def test_dashboard_keeps_score_visible_and_communicates_organization_status(self):
         organization = VacancyOrganization.objects.create(
             vacancy=self.best.vacancy, matching_config=self.config, content_hash="dashboard-version",
@@ -419,7 +433,8 @@ class DashboardPrivacyTests(TestCase):
         self.first_profile.revision_number = 2
         self.first_profile.save(update_fields=["revision_number"])
         current = Vacancy.objects.create(
-            source="elempleo_co", title="Pendiente vigente", original_url="https://jobs.example.test/current-pending"
+            source="elempleo_co", title="Pendiente vigente",
+            original_url="https://www.elempleo.com/co/ofertas-trabajo/current-pending"
         )
         old_revision = Vacancy.objects.create(
             source="elempleo_co", title="Pendiente anterior", original_url="https://jobs.example.test/old-pending"
@@ -449,6 +464,10 @@ class DashboardPrivacyTests(TestCase):
             [current_analysis.pk],
         )
         self.assertContains(response, "Pendiente vigente")
+        self.assertContains(
+            response,
+            "https://www.elempleo.com/co/ofertas-trabajo/current-pending?origen=ramper",
+        )
         self.assertNotContains(response, "Pendiente anterior")
         self.assertNotContains(response, "Pendiente ajena")
 

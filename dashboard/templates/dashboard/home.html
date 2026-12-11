@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load vacancy_links %}
 {% block title %}Mis vacantes · Jobs{% endblock %}
 {% block content %}
 <section class="hero" data-tour="dashboard-content">
@@ -71,6 +72,7 @@
           <span class="score" role="img" aria-label="Compatibilidad: {{ analysis.score|floatformat:1 }} de 10. Equivalente visual: {{ analysis.score_star_label }} de 5 estrellas"><span class="score-stars" style="--score-fill: {{ analysis.score_star_percent }}%;" aria-hidden="true">★★★★★</span></span>
         </div>
         <h2>{{ analysis.vacancy.title }}</h2>
+        {% if analysis.location_coverage_unconfirmed %}<p class="notice notice-warning" role="status">La publicación no confirma la modalidad o desde qué ubicaciones se puede trabajar. Revisa esa condición con la empresa.</p>{% endif %}
         {% if analysis.organization_status == 'pending' %}<p class="notice">Puntaje calculado. Estamos organizando los detalles de la vacante.</p>{% elif analysis.organization_status == 'completed' %}<p class="vacancy-organized-status">Detalles de la vacante organizados</p>{% elif analysis.organization_status == 'failed' %}<p class="notice notice-warning">El puntaje está disponible; no se pudieron organizar los detalles de la vacante.</p>{% endif %}
         <p class="vacancy-timing">
           {% if analysis.published_age %}<time class="vacancy-published" datetime="{{ analysis.vacancy.published_at|date:'c' }}" aria-label="Publicada {{ analysis.publication_absolute }}">Publicada {{ analysis.published_age }}</time>{% elif analysis.vacancy.raw_data.publication_label %}<span class="vacancy-published">Publicada {{ analysis.vacancy.raw_data.publication_label }}</span>{% endif %}
@@ -121,7 +123,7 @@
         </div>
         <footer class="card-footer">
           <span class="source-label">Fuente · {{ analysis.vacancy.source }}</span>
-          <a class="button" href="{{ analysis.vacancy.original_url }}" target="_blank" rel="noopener noreferrer">Ver publicación original ↗</a>
+          <a class="button" href="{{ analysis.vacancy|application_url }}" target="_blank" rel="noopener noreferrer">Ver publicación original ↗</a>
         </footer>
       </article>
     {% endfor %}

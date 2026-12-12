@@ -16,7 +16,7 @@ class ElempleoConnectorTests(SimpleTestCase):
         session = Mock()
         session.get.side_effect = [
             Mock(status_code=200, text=listing_html, url="https://www.elempleo.com/co/ofertas-empleo/trabajo-analista"),
-            Mock(status_code=200, text="<h1>Analista de procesos</h1><main>Mejora continua</main>",
+            Mock(status_code=200, text="<h1>Analista de procesos</h1><main><div class='description-block'>Mejora continua</div></main>",
                  url="https://www.elempleo.com/co/ofertas-trabajo/analista-123"),
         ]
         connector = ElempleoConnector(session=session)

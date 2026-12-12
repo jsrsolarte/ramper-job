@@ -59,8 +59,17 @@ class MatchingProcessingTests(TestCase):
             source="elempleo_co",
             title="Analista de datos",
             location="Bogotá",
-            description="Experiencia con SQL",
-            raw_data={"details": {"city": "Bogotá", "modality": "presencial", "education": "Universitaria"}},
+            description="Experiencia con SQL en equipos que analizan y presentan información para apoyar decisiones del negocio.",
+            raw_data={
+                "details": {
+                    "city": "Bogotá",
+                    "modality": "presencial",
+                    "education": "Universitaria",
+                    "responsibilities": "Analizar bases de datos, preparar informes periódicos y presentar hallazgos a los equipos del negocio.",
+                    "requirements": "Experiencia con SQL y herramientas de análisis de datos; comunicación clara para explicar resultados.",
+                },
+                "details_fetch": {"status": "confirmed"},
+            },
             original_url="https://www.elempleo.com/co/ofertas-trabajo/analista-123",
         )
         self.config = MatchingConfig.objects.create(
@@ -764,6 +773,11 @@ class ConcurrentAnalysisClaimTests(TransactionTestCase):
         )
         vacancy = Vacancy.objects.create(
             source="elempleo_co", title="Analista", location="Bogotá",
+            description="Analizar datos y preparar informes para apoyar decisiones del negocio.",
+            raw_data={"details": {
+                "responsibilities": "Analizar datos, mantener reportes y presentar hallazgos a las áreas interesadas.",
+                "requirements": "Experiencia con análisis de datos y comunicación de resultados.",
+            }},
             original_url="https://www.elempleo.com/co/ofertas-trabajo/analista-concurrente",
         )
         config = MatchingConfig.objects.create(

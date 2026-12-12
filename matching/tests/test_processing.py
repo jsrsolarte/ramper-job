@@ -124,8 +124,8 @@ class MatchingProcessingTests(TestCase):
             "Bogotá", "Soacha", "Chía", "Cajicá", "Cota", "Funza", "Madrid", "Mosquera",
             "La Calera", "Tenjo", "Facatativá", "Zipaquirá",
         ])
-        self.assertEqual(request.call_args.kwargs["vacancy"]["details"]["education"], "Universitaria")
-        self.assertEqual(request.call_args.kwargs["vacancy"]["description"], "Experiencia con SQL")
+        self.assertEqual(request.call_args.kwargs["vacancy"]["education"], "Universitaria")
+        self.assertEqual(request.call_args.kwargs["vacancy"]["description"], self.vacancy.description)
 
     @patch("matching.tasks.request_model_analysis")
     @patch("matching.tasks.ensure_profile_artifacts")

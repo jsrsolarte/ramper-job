@@ -40,6 +40,6 @@ class Migration(migrations.Migration):
             model_name="vacancyanalysisreport",
             constraint=models.UniqueConstraint(condition=models.Q(status__in=["pending", "in_review"]), fields=("profile", "analysis"), name="unique_active_analysis_report"),
         ),
-        migrations.AddIndex(model_name="vacancyanalysisreport", index=models.Index(fields=["status", "created_at"], name="analysis_report_status_created_idx")),
-        migrations.AddIndex(model_name="vacancyanalysisreport", index=models.Index(fields=["reason", "created_at"], name="analysis_report_reason_created_idx")),
+        migrations.AddIndex(model_name="vacancyanalysisreport", index=models.Index(fields=["status", "created_at"], name="va_report_status_created_idx")),
+        migrations.AddIndex(model_name="vacancyanalysisreport", index=models.Index(fields=["reason", "created_at"], name="va_report_reason_created_idx")),
     ]

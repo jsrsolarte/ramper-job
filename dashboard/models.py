@@ -113,8 +113,8 @@ class VacancyAnalysisReport(models.Model):
             ),
         ]
         indexes = [
-            models.Index(fields=["status", "created_at"], name="analysis_report_status_created_idx"),
-            models.Index(fields=["reason", "created_at"], name="analysis_report_reason_created_idx"),
+            models.Index(fields=["status", "created_at"], name="va_report_status_created_idx"),
+            models.Index(fields=["reason", "created_at"], name="va_report_reason_created_idx"),
         ]
         verbose_name = "reporte de calificación"
         verbose_name_plural = "reportes de calificación"

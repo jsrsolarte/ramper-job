@@ -20,6 +20,12 @@
     <a class="button" href="{% url 'operations:manual_vacancies' %}">Agregar desde una URL</a>
   </article>
   <article class="admin-tool">
+    <p class="eyebrow">Calidad</p>
+    <h2>Reportes de calificación</h2>
+    <p>Revisa desacuerdos reportados y registra su estado sin cambiar los análisis.</p>
+    <a class="button button-secondary" href="{% url 'operations:vacancy_analysis_reports' %}">Abrir bandeja</a>
+  </article>
+  <article class="admin-tool">
     <p class="eyebrow">Accesos</p>
     <h2>Usuarios aspirantes</h2>
     <p>Consulta {{ applicant_count }} cuenta{{ applicant_count|pluralize:"s" }}, crea accesos y conserva su historial al desactivarlas.</p>

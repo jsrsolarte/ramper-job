@@ -253,8 +253,7 @@ class ElempleoConnector:
             if description_html:
                 description = BeautifulSoup(str(description_html), "html.parser").get_text("\n", strip=True)
             else:
-                main = soup.select_one("main") or soup.select_one("article") or soup.body or soup
-                description = main.get_text("\n", strip=True)
+                description = ""
 
         salary_obj = structured.get("baseSalary") or {}
         if isinstance(salary_obj, dict):

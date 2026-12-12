@@ -191,6 +191,8 @@ class VacancyAnalysis(models.Model):
         null=True,
     )
     score_breakdown = models.JSONField(default=dict, blank=True)
+    is_provisional = models.BooleanField(default=False)
+    quality_context = models.JSONField(default=dict, blank=True)
     reasons = models.JSONField(default=list, blank=True)
     gaps = models.JSONField(default=list, blank=True)
     error_message = models.TextField(blank=True)

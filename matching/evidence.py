@@ -342,7 +342,10 @@ def select_evidence_for_vacancy(facts, vacancy, search_phrases=()):
         _flatten_vacancy_values(vacancy.get("keywords"))
         + _flatten_vacancy_values(details.get("keywords"))
     )
-    education_text = " ".join(_flatten_vacancy_values(details.get("education")))
+    education_text = " ".join(
+        _flatten_vacancy_values(vacancy.get("education"))
+        + _flatten_vacancy_values(details.get("education"))
+    )
     if not requirement_text:
         requirement_text = all_text
     title_text = str(vacancy.get("title") or "")

@@ -72,6 +72,7 @@
           <span class="score" role="img" aria-label="Compatibilidad: {{ analysis.score|floatformat:1 }} de 10. Equivalente visual: {{ analysis.score_star_label }} de 5 estrellas"><span class="score-stars" style="--score-fill: {{ analysis.score_star_percent }}%;" aria-hidden="true">★★★★★</span></span>
         </div>
         <h2>{{ analysis.vacancy.title }}</h2>
+        {% if analysis.is_provisional %}<p class="notice notice-warning" role="status">Calificación provisional · 3 estrellas. La publicación no aporta funciones o requisitos suficientes para valorar el ajuste.</p>{% endif %}
         {% if analysis.location_coverage_unconfirmed %}<p class="notice notice-warning" role="status">La publicación no confirma la modalidad o desde qué ubicaciones se puede trabajar. Revisa esa condición con la empresa.</p>{% endif %}
         {% if analysis.organization_status == 'pending' %}<p class="notice">Puntaje calculado. Estamos organizando los detalles de la vacante.</p>{% elif analysis.organization_status == 'completed' %}<p class="vacancy-organized-status">Detalles de la vacante organizados</p>{% elif analysis.organization_status == 'failed' %}<p class="notice notice-warning">El puntaje está disponible; no se pudieron organizar los detalles de la vacante.</p>{% endif %}
         <p class="vacancy-timing">
@@ -123,6 +124,15 @@
         </div>
         <footer class="card-footer">
           <span class="source-label">Fuente · {{ analysis.vacancy.source }}</span>
+          {% if analysis.user_report and analysis.user_report.status == 'pending' %}
+            <span class="source-label">Reporte: {{ analysis.user_report.get_status_display }}</span>
+            <a class="text-button" href="{% url 'dashboard:report_analysis' analysis.pk %}">Editar reporte</a>
+          {% elif analysis.user_report and analysis.user_report.status == 'in_review' %}
+            <span class="source-label">Reporte: {{ analysis.user_report.get_status_display }}</span>
+          {% else %}
+            {% if analysis.user_report %}<span class="source-label">Reporte anterior: {{ analysis.user_report.get_status_display }}</span>{% endif %}
+            <a class="text-button" href="{% url 'dashboard:report_analysis' analysis.pk %}">Reportar calificación</a>
+          {% endif %}
           <a class="button" href="{{ analysis.vacancy|application_url }}" target="_blank" rel="noopener noreferrer">Ver publicación original ↗</a>
         </footer>
       </article>

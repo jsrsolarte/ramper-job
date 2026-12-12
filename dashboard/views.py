@@ -1,7 +1,7 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Count, Exists, F, Max, OuterRef, Subquery
 from decimal import Decimal, InvalidOperation
 from django.http import HttpResponseBadRequest
@@ -9,7 +9,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from dashboard.models import VacancyFollowUp
+from dashboard.models import VacancyAnalysisReport, VacancyAnalysisReportStatusEvent, VacancyFollowUp
 from dashboard.score_distribution import build_score_summary
 from dashboard.score_display import score_star_label, score_star_percent, score_star_threshold_label
 from dashboard.services import (
@@ -24,6 +24,7 @@ from matching.models import AICallAttempt, HISTORICAL_RUBRIC_CRITERIA_V2, RUBRIC
 from operations.scheduling import next_periodic_refresh_schedule
 from profiles.models import Profile
 from profiles.locations import vacancy_location_eligibility, vacancy_location_is_eligible
+from .forms import VacancyAnalysisReportForm
 
 
 def _current_score_analyses(profile):
@@ -62,6 +63,10 @@ def home(request):
         score_filter = requested_score_filter
         score_filter_options = []
         analyses, revision, archived_vacancy_ids = _current_score_analyses(profile)
+        user_reports = {
+            report.analysis_id: report
+            for report in VacancyAnalysisReport.objects.filter(profile=profile).order_by("created_at", "pk")
+        }
         follow_up_counts, follow_ups = dashboard_follow_up_summary(profile, analyses)
         score_summary = build_score_summary(
             (analysis.score_stars for analysis in analyses),
@@ -69,6 +74,7 @@ def home(request):
         )
         now = timezone.now()
         for analysis in analyses:
+            analysis.user_report = user_reports.get(analysis.pk)
             follow_up = follow_ups.get(analysis.vacancy_id)
             analysis.follow_up_status = follow_up.status if follow_up else VacancyFollowUp.Status.PENDING
             analysis.follow_up_state_changed_at = (
@@ -307,6 +313,46 @@ def home(request):
             "follow_up_empty_title": f"No hay vacantes {state_names[follow_up_status]}",
         },
     )
+
+
+@login_required
+def report_analysis(request, analysis_id):
+    profile = get_object_or_404(Profile, owner=request.user)
+    analysis = get_object_or_404(
+        VacancyAnalysis.objects.select_related("vacancy", "matching_config"),
+        pk=analysis_id, profile=profile, status=VacancyAnalysis.Status.COMPLETED,
+    )
+    report = VacancyAnalysisReport.objects.filter(profile=profile, analysis=analysis).order_by("-created_at").first()
+    editing_pending = report is not None and report.status == VacancyAnalysisReport.Status.PENDING
+    editable = report is None or report.status != VacancyAnalysisReport.Status.IN_REVIEW
+    if request.method == "POST":
+        if not editable:
+            messages.info(request, "El reporte ya está en revisión y no se puede editar.")
+            return redirect("dashboard:home")
+        form = VacancyAnalysisReportForm(request.POST, instance=report if editing_pending else None)
+        if form.is_valid():
+            saved_report = form.save(commit=False)
+            saved_report.profile = profile
+            saved_report.analysis = analysis
+            saved_report.capture_analysis_context(analysis)
+            try:
+                saved_report.clean()
+                saved_report.save()
+            except IntegrityError:
+                messages.info(request, "Ya existe un reporte activo para este análisis.")
+                return redirect("dashboard:home")
+            if not editing_pending:
+                VacancyAnalysisReportStatusEvent.objects.create(
+                    report=saved_report, from_status="",
+                    to_status=saved_report.status, changed_by=request.user,
+                )
+            messages.success(request, "Recibimos tu reporte de calificación.")
+            return redirect("dashboard:home")
+    else:
+        form = VacancyAnalysisReportForm(instance=report if editing_pending else None)
+    return render(request, "dashboard/report_analysis.html", {
+        "analysis": analysis, "report": report, "form": form, "editable": editable,
+    })
 
 
 @login_required

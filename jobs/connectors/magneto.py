@@ -387,13 +387,15 @@ class MagnetoConnector:
                 if value and value not in locations:
                     locations.append(value)
 
-        visible_text = main.get_text("\n", strip=True)
         labeled = cls._labeled_sections(main)
         description = cls._clean(structured.get("description"))
         if description:
             description = BeautifulSoup(description, "html.parser").get_text("\n", strip=True)
-        elif visible_text:
-            description = visible_text
+        else:
+            description_node = main.select_one(
+                "[itemprop='description'], [data-testid='vacancy-description'], .vacancy-description"
+            )
+            description = description_node.get_text("\n", strip=True) if description_node else ""
 
         salary_obj = structured.get("baseSalary") or {}
         amount = salary_obj.get("value", {}) if isinstance(salary_obj, dict) else {}

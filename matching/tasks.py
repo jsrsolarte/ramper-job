@@ -13,7 +13,7 @@ from django.utils import timezone
 from jobs.models import Vacancy
 from matching.client import OmniRouteError, mark_model_validation, request_model_analysis, request_model_organization
 from matching.models import AICallAttempt, AnalysisSourceQuery, PROMPT_VERSION, RUBRIC_VERSION, MatchingConfig, ProfileVacancyDiscovery, VacancyAnalysis, VacancyOrganization
-from matching.schemas import InvalidAnalysisError, save_validated_analysis, save_validated_organization
+from matching.schemas import InvalidAnalysisError, save_provisional_analysis, save_validated_analysis, save_validated_organization
 from matching.services import get_active_matching_config, rubric_prompt
 from matching.evidence import (
     PROFILE_EVIDENCE_ANALYSIS_INSTRUCTION,
@@ -281,21 +281,15 @@ def analyze_vacancy_for_profile(self, analysis_id):
         task_id=self.request.id or "",
     )
     try:
+        quality_data = _vacancy_facts(analysis.vacancy)
+        vacancy_data = {**quality_data["facts"], "source": analysis.vacancy.source, "quality": quality_data["quality"]}
+        if not quality_data["quality"]["essential_content_sufficient"]:
+            save_provisional_analysis(analysis, quality_data["quality"])
+            finish_run(run, status=OperationalRun.Status.SUCCEEDED, item_count=1)
+            return analysis.pk
         evidence_record, _search_terms = ensure_profile_artifacts(
             analysis.profile_revision, analysis.matching_config,
         )
-        vacancy_data = {
-            "source": analysis.vacancy.source,
-            "title": analysis.vacancy.title,
-            "company": analysis.vacancy.company,
-            "location": analysis.vacancy.location,
-            "description": analysis.vacancy.description,
-            "salary": analysis.vacancy.salary,
-            "contract_type": analysis.vacancy.contract_type,
-            "details": (analysis.vacancy.raw_data or {}).get("details", {}),
-            "listing_facts": (analysis.vacancy.raw_data or {}).get("listing_facts", {}),
-            "url": analysis.vacancy.original_url,
-        }
         selected_evidence = select_evidence_for_vacancy(
             evidence_record.facts,
             vacancy_data,
@@ -319,7 +313,10 @@ def analyze_vacancy_for_profile(self, analysis_id):
             parameters=analysis.matching_config.parameters,
             rubric_version=analysis.matching_config.rubric_version,
         )
-        save_validated_analysis(analysis, getattr(model_result, "content", model_result))
+        save_validated_analysis(
+            analysis, getattr(model_result, "content", model_result),
+            quality_context=quality_data["quality"],
+        )
         mark_model_validation(model_result, valid=True)
         _record_ai_attempt(
             analysis=analysis, stage=AICallAttempt.Stage.SCORING,
@@ -422,14 +419,17 @@ def reprocess_analysis(previous_analysis: VacancyAnalysis):
 
 
 def _vacancy_organization_payload(vacancy):
-    details = (vacancy.raw_data or {}).get("details", {})
-    return {
-        "source": vacancy.source, "title": vacancy.title, "company": vacancy.company,
-        "location": vacancy.location, "description": vacancy.description, "salary": vacancy.salary,
-        "contract_type": vacancy.contract_type, "details": details,
-        "listing_facts": (vacancy.raw_data or {}).get("listing_facts", {}),
-        "url": vacancy.original_url,
-    }
+    data = _vacancy_facts(vacancy)
+    return {**data["facts"], "source": vacancy.source, "quality": data["quality"]}
+
+
+def _vacancy_facts(vacancy):
+    from jobs.quality import EXTRACTOR_VERSION, build_vacancy_facts
+
+    saved = vacancy.quality_facts if isinstance(vacancy.quality_facts, dict) else {}
+    if saved.get("quality", {}).get("extractor_version") == EXTRACTOR_VERSION:
+        return saved
+    return build_vacancy_facts(vacancy)
 
 
 def _vacancy_content_hash(vacancy):

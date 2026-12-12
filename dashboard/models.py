@@ -62,6 +62,106 @@ class RecommendationEvent(models.Model):
         return f"Recomendación nueva · perfil {self.profile_id} · vacante {self.vacancy_id}"
 
 
+class VacancyAnalysisReport(models.Model):
+    class Reason(models.TextChoices):
+        SCORE_TOO_HIGH = "score_too_high", "Puntaje demasiado alto"
+        SCORE_TOO_LOW = "score_too_low", "Puntaje demasiado bajo"
+        VACANCY_DATA = "vacancy_data", "Datos de la oferta incorrectos"
+        EXPLANATION = "explanation", "Explicación o evidencia incorrecta"
+        OTHER = "other", "Otro motivo"
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pendiente"
+        IN_REVIEW = "in_review", "En revisión"
+        ADDRESSED = "addressed", "Atendido"
+        CLOSED = "closed", "Cerrado sin cambios"
+
+    profile = models.ForeignKey(
+        Profile, on_delete=models.CASCADE, related_name="analysis_reports"
+    )
+    analysis = models.ForeignKey(
+        "matching.VacancyAnalysis", on_delete=models.CASCADE, related_name="reports"
+    )
+    reason = models.CharField(max_length=24, choices=Reason.choices)
+    explanation = models.CharField(max_length=1200, blank=True)
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.PENDING)
+    score_snapshot = models.DecimalField(max_digits=4, decimal_places=1, null=True, blank=True)
+    stars_snapshot = models.DecimalField(max_digits=2, decimal_places=1, null=True, blank=True)
+    provisional_snapshot = models.BooleanField(default=False)
+    rubric_version_snapshot = models.PositiveSmallIntegerField(default=0)
+    analysis_completed_at = models.DateTimeField(null=True, blank=True)
+    internal_note = models.CharField(max_length=1200, blank=True)
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="reviewed_vacancy_analysis_reports",
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+    state_changed_at = models.DateTimeField(default=timezone.now)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["profile", "analysis"],
+                condition=models.Q(status__in=["pending", "in_review"]),
+                name="unique_active_analysis_report",
+            ),
+        ]
+        indexes = [
+            models.Index(fields=["status", "created_at"], name="analysis_report_status_created_idx"),
+            models.Index(fields=["reason", "created_at"], name="analysis_report_reason_created_idx"),
+        ]
+        verbose_name = "reporte de calificación"
+        verbose_name_plural = "reportes de calificación"
+
+    def clean(self):
+        super().clean()
+        if self.analysis_id and self.profile_id and self.analysis.profile_id != self.profile_id:
+            from django.core.exceptions import ValidationError
+
+            raise ValidationError({"analysis": "El análisis no pertenece a este perfil."})
+
+    def capture_analysis_context(self, analysis=None):
+        analysis = analysis or self.analysis
+        self.score_snapshot = analysis.score
+        self.stars_snapshot = analysis.score_stars
+        self.provisional_snapshot = bool(getattr(analysis, "is_provisional", False))
+        self.rubric_version_snapshot = analysis.matching_config.rubric_version
+        self.analysis_completed_at = analysis.completed_at
+
+    def __str__(self):
+        return f"Reporte {self.pk or 'nuevo'} · análisis {self.analysis_id} · {self.get_status_display()}"
+
+
+class VacancyAnalysisReportStatusEvent(models.Model):
+    report = models.ForeignKey(
+        VacancyAnalysisReport, on_delete=models.CASCADE, related_name="status_events"
+    )
+    from_status = models.CharField(max_length=16, blank=True)
+    to_status = models.CharField(max_length=16, choices=VacancyAnalysisReport.Status.choices)
+    changed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="vacancy_analysis_report_status_events",
+    )
+    changed_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["changed_at", "pk"]
+
+    @property
+    def from_status_label(self):
+        return dict(VacancyAnalysisReport.Status.choices).get(self.from_status, "")
+
+    @property
+    def to_status_label(self):
+        return dict(VacancyAnalysisReport.Status.choices).get(self.to_status, self.to_status)
+
+
 class PushSubscription(models.Model):
     profile = models.ForeignKey(Profile, on_delete=models.CASCADE, related_name="push_subscriptions")
     endpoint_digest = models.CharField(max_length=64, unique=True)

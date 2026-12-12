@@ -135,6 +135,12 @@ def save_listing(listing: JobListing, *, details_confirmed=False) -> tuple[Vacan
         )) + ((vacancy.raw_data or {}).get("details") or {},)
         materially_changed = previous_material != current_material
         vacancy.save(update_fields=[*defaults.keys()])
+    from .quality import build_vacancy_facts
+
+    quality_facts = build_vacancy_facts(vacancy)
+    if vacancy.quality_facts != quality_facts:
+        vacancy.quality_facts = quality_facts
+        vacancy.save(update_fields=["quality_facts"])
     if canonical_url != vacancy.normalized_url:
         VacancyURLAlias.objects.get_or_create(
             source=listing.source,

@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Reportar calificación · Ramper Job{% endblock %}
+{% block content %}
+<section class="page-heading">
+  <p class="eyebrow">Revisión de vacante</p>
+  <h1>Reportar calificación</h1>
+  <p class="muted">{{ analysis.vacancy.title }} · {{ analysis.score_stars|floatformat:1 }} de 5 estrellas{% if analysis.is_provisional %} · provisional{% endif %}</p>
+</section>
+{% if editable %}
+{% if report %}<p class="notice">Reporte anterior: {{ report.get_status_display }}. Puedes enviar uno nuevo sobre este análisis.</p>{% endif %}
+<form method="post" class="panel form-card">
+  {% csrf_token %}
+  {{ form.as_p }}
+  <button class="button" type="submit">Enviar reporte</button>
+  <a class="button button-secondary" href="{% url 'dashboard:home' %}">Cancelar</a>
+</form>
+{% else %}
+<section class="panel"><p>Este reporte está en revisión. Puedes consultar su estado desde la vacante.</p><p>Estado: {{ report.get_status_display }}</p><a class="button button-secondary" href="{% url 'dashboard:home' %}">Volver a recomendaciones</a></section>
+{% endif %}
+{% endblock %}

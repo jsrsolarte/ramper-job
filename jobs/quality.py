@@ -1,0 +1,93 @@
+"""Small, versioned job facts sent to matching and organization models."""
+
+import hashlib
+import json
+
+
+EXTRACTOR_VERSION = 1
+FIELD_LIMITS = {
+    "title": 400, "company": 300, "location": 500, "description": 6000,
+    "salary": 200, "contract_type": 200, "requirements": 2500,
+    "responsibilities": 2500, "education": 500, "experience": 500, "modality": 100,
+}
+
+
+def _clean(value, limit=6000):
+    if isinstance(value, (list, tuple)):
+        value = "\n".join(str(item) for item in value if item not in (None, ""))
+    if not isinstance(value, str):
+        return ""
+    cleaned = " ".join(value.split()).strip()
+    return cleaned[:limit]
+
+
+def build_vacancy_facts(vacancy):
+    """Return an allowlisted payload with per-field provenance and quality."""
+    raw = vacancy.raw_data if isinstance(vacancy.raw_data, dict) else {}
+    details = raw.get("details") if isinstance(raw.get("details"), dict) else {}
+    detail_confirmed = (raw.get("details_fetch") or {}).get("status") == "confirmed"
+    candidates = {
+        "title": (vacancy.title, "vacancy.title"),
+        "company": (vacancy.company, "vacancy.company"),
+        "location": (vacancy.location, "vacancy.location"),
+        "description": (vacancy.description, "vacancy.description"),
+        "salary": (vacancy.salary, "vacancy.salary"),
+        "contract_type": (vacancy.contract_type, "vacancy.contract_type"),
+    }
+    # Prefer source detail fields where the corresponding section was parsed.
+    aliases = {
+        "description": ("description",),
+        "requirements": ("requirements", "education_requirements"),
+        "responsibilities": ("responsibilities", "functions", "duties"),
+        "education": ("education", "education_level"),
+        "experience": ("experience", "experience_required"),
+        "salary": ("salary",),
+        "contract_type": ("contract_type",),
+        "modality": ("modality",),
+        "location": ("location", "city", "address"),
+    }
+    fields = {}
+    for field, (value, source) in candidates.items():
+        fields[field] = {
+            "value": _clean(value, FIELD_LIMITS[field]), "source": source,
+            "quality": "summary" if value else "missing",
+        }
+    for field, keys in aliases.items():
+        detail_value = next((details.get(key) for key in keys if details.get(key) not in (None, "", [])), None)
+        if detail_value is not None:
+            fields[field] = {
+                "value": _clean(detail_value, FIELD_LIMITS[field]),
+                "source": f"{vacancy.source}.details.{next(key for key in keys if details.get(key) not in (None, '', []))}",
+                "quality": "confirmed_detail" if detail_confirmed else "unconfirmed_detail",
+            }
+        elif field not in fields:
+            fields[field] = {"value": "", "source": "unknown", "quality": "missing"}
+    facts = {key: item["value"] for key, item in fields.items() if item["value"]}
+    # Preserve eligibility semantics when location and work mode conflict.
+    listing_facts = raw.get("listing_facts") if isinstance(raw.get("listing_facts"), dict) else {}
+    if listing_facts.get("modality_conflict"):
+        fields["modality"]["quality"] = "conflict"
+    duties = facts.get("responsibilities", "")
+    requirements = facts.get("requirements", "")
+    enough_job_content = bool(duties or requirements) and len(duties) + len(requirements) >= 80
+    conflicts = [key for key in ("listing_salary", "listing_location", "listing_company") if details.get(key)]
+    truncated_fields = [
+        key for key in fields
+        if any(len(str(details.get(detail_key, "") or "")) > FIELD_LIMITS[key] for detail_key in aliases.get(key, ()))
+        or (key in candidates and len(str(candidates[key][0] or "")) > FIELD_LIMITS[key])
+    ]
+    quality = {
+        "extractor_version": EXTRACTOR_VERSION,
+        "detail_status": "confirmed" if detail_confirmed else "summary_only",
+        "essential_content_sufficient": enough_job_content,
+        "truncated_fields": truncated_fields,
+        "conflicts": conflicts,
+        "fields": {
+            key: {"source": item["source"], "quality": item["quality"], "truncated": key in truncated_fields}
+            for key, item in fields.items()
+        },
+    }
+    quality["content_hash"] = hashlib.sha256(
+        json.dumps({"facts": facts, "extractor_version": EXTRACTOR_VERSION}, sort_keys=True, ensure_ascii=False).encode("utf-8")
+    ).hexdigest()
+    return {"source": vacancy.source, "facts": facts, "quality": quality}

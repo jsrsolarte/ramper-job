@@ -180,7 +180,7 @@ def _string_list(value, label):
 
 
 @transaction.atomic
-def save_validated_analysis(analysis, payload: dict):
+def save_validated_analysis(analysis, payload: dict, *, quality_context=None):
     if analysis.matching_config.rubric_version != RUBRIC_VERSION:
         raise InvalidAnalysisError("analysis.rubric.version_unsupported", "No se pueden guardar análisis con una rúbrica antigua.")
     parameters = analysis.matching_config.parameters or {}
@@ -216,6 +216,9 @@ def save_validated_analysis(analysis, payload: dict):
     }
     analysis.reasons = result["reasons"]
     analysis.gaps = result["gaps"]
+    if quality_context is not None:
+        analysis.quality_context = quality_context
+    analysis.is_provisional = False
     analysis.error_message = ""
     analysis.status = analysis.Status.COMPLETED
     analysis.completed_at = timezone.now()
@@ -223,11 +226,38 @@ def save_validated_analysis(analysis, payload: dict):
     analysis.processing_started_at = None
     analysis.save(update_fields=[
         "score", "score_breakdown", "reasons", "gaps", "error_message", "status",
-        "organization_status", "processing_started_at", "completed_at", "updated_at",
+        "organization_status", "processing_started_at", "completed_at", "updated_at", "is_provisional",
+        *( ["quality_context"] if quality_context is not None else [] ),
     ])
     from dashboard.services import apply_discovery_score_threshold
 
     apply_discovery_score_threshold(analysis.profile, analysis.vacancy, result["threshold_score"])
+    return analysis
+
+
+@transaction.atomic
+def save_provisional_analysis(analysis, quality_context):
+    """Persist a neutral three-star result when the listing lacks job evidence."""
+    analysis.score = Decimal("6.0")
+    analysis.score_breakdown = {}
+    analysis.reasons = ["La publicación no contiene suficiente información laboral para evaluar el ajuste."]
+    analysis.gaps = ["Revisa funciones y requisitos con la empresa antes de decidir."]
+    analysis.quality_context = quality_context
+    analysis.is_provisional = True
+    analysis.error_message = ""
+    analysis.status = analysis.Status.COMPLETED
+    analysis.completed_at = timezone.now()
+    analysis.organization_status = analysis.OrganizationStatus.DEFERRED
+    analysis.processing_started_at = None
+    analysis.save(update_fields=[
+        "score", "score_breakdown", "reasons", "gaps", "quality_context", "is_provisional",
+        "error_message", "status", "organization_status", "processing_started_at", "completed_at", "updated_at",
+    ])
+    from dashboard.services import apply_discovery_score_threshold
+    from dashboard.services import register_recommendation_event
+
+    apply_discovery_score_threshold(analysis.profile, analysis.vacancy, Decimal("6.0"))
+    register_recommendation_event(analysis.profile, analysis.vacancy, source_analysis=analysis)
     return analysis
 
 

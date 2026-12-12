@@ -9,6 +9,7 @@ def _content_values(vacancy):
     return (
         vacancy.source, vacancy.title, vacancy.company, vacancy.location, vacancy.description,
         vacancy.salary, vacancy.contract_type, vacancy.original_url, vacancy.raw_data,
+        vacancy.quality_facts,
     )
 
 

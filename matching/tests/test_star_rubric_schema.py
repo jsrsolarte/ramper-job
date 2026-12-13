@@ -82,3 +82,14 @@ class StarRubricSchemaTests(SimpleTestCase):
             result = validate_analysis(data, search_phrases=[title], vacancy_facts={"title": title})
             self.assertEqual(result["score"], 5)
             self.assertIsNone(result["level_limit"])
+
+    def test_literal_but_inconclusive_duties_cannot_support_ceiling(self):
+        for duty in ["Gestión de ventas y atención de cuentas.",
+                     "Gestionar clientes y documentar resultados de ventas en CRM para la regional."]:
+            data = self.payload()
+            data["score_breakdown"]["alignment"].update(score=0, status="contradicho")
+            data["level_gap"] = {"target": "Coordinación comercial", "duty": duty}
+            with self.assertRaises(InvalidAnalysisError) as caught:
+                validate_analysis(data, search_phrases=["Coordinación comercial"],
+                                  vacancy_facts={"responsibilities": duty})
+            self.assertEqual(caught.exception.code, "analysis.level.uncertain")

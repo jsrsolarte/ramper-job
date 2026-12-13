@@ -73,6 +73,14 @@ ROLE_SCOPE_INSTRUCTION = (
     "subordinada. En cualquier otro caso devuelve ambas cadenas vacías."
 )
 
+LEVEL_CERTAINTY_INSTRUCTION = (
+    "La ausencia de funciones de mando NO prueba subordinación. Solo declara level_gap si duty "
+    "cita supervisión directa, instrucciones obligatorias, falta explícita de autonomía o de personal "
+    "a cargo. Atender cuentas, vender, usar CRM y reportar resultados no prueban un nivel inferior. "
+    "Si buscas liderazgo y el alcance es incierto, devuelve target y duty vacíos, usa alignment "
+    "parcial si coincide la función y explica en gaps que falta confirmar el alcance del cargo."
+)
+
 DEFAULT_ANALYSIS_PROMPT = (
     "Compara la hoja de vida y los criterios del perfil con los requisitos y responsabilidades de la vacante. "
     "Evalúa solo evidencia disponible; no inventes experiencia, requisitos ni credenciales. "
@@ -137,6 +145,7 @@ def get_active_matching_config():
             PROFILE_EVIDENCE_ANALYSIS_INSTRUCTION,
             VACANCY_FACTS_INSTRUCTION,
             ROLE_SCOPE_INSTRUCTION,
+            LEVEL_CERTAINTY_INSTRUCTION,
         ),
         organization_prompt=_versioned_prompt(
             config.organization_prompt if config else DEFAULT_ORGANIZATION_PROMPT,

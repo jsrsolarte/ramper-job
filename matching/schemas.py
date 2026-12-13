@@ -1,3 +1,4 @@
+import re
 from decimal import Decimal, InvalidOperation
 from django.db import transaction
 from django.utils import timezone
@@ -47,6 +48,17 @@ def validate_search_keywords(payload: dict) -> list[str]:
 
 
 LEVEL_LIMIT = Decimal("2.5")
+# Conservative gate for the ceiling. Task lists and job titles alone do not
+# prove that a role excludes leadership or independent decision making.
+_LEADERSHIP_GOAL = re.compile(
+    r"\b(?:director(?:a)?|direcci[oó]n|geren(?:te|cia)|jef(?:e|a|atura)|coordin(?:ador(?:a)?|aci[oó]n)|"
+    r"l[ií]der(?:azgo)?|supervis(?:or(?:a)?|i[oó]n)|manager|head|lead)\b", re.I,
+)
+_SUBORDINATION = re.compile(
+    r"\b(?:sin (?:personal|equipo a cargo|autonom[ií]a|mando|capacidad de decisi[oó]n)|"
+    r"bajo (?:la )?(?:supervisi[oó]n directa|instrucciones)|siguiendo (?:las )?instrucciones|"
+    r"no (?:decide|coordina personas|tendr[aá] personal a cargo)|revisi[oó]n de un tutor)\b", re.I,
+)
 
 
 def _verified_level_gap(gap, alignment, phrases, vacancy):
@@ -71,6 +83,8 @@ def _verified_level_gap(gap, alignment, phrases, vacancy):
     if (quality.get("essential_content_sufficient") is False
             or {"responsibilities", "description"}.intersection(quality.get("truncated_fields", []))):
         return None
+    if not _LEADERSHIP_GOAL.search(target) or not _SUBORDINATION.search(duty):
+        raise InvalidAnalysisError("analysis.level.uncertain", "La cita no acredita una diferencia de responsabilidad.")
     return gap
 
 

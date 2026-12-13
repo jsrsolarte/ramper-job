@@ -79,6 +79,7 @@ class VersionedConfigAdminTests(TestCase):
         self.assertIn("cumple, sin_evidencia o contradicho", current.analysis_prompt)
         self.assertIn(EVIDENCE_STATUS_INSTRUCTION, current.analysis_prompt)
         self.assertEqual(current.analysis_prompt.count(ROLE_SCOPE_INSTRUCTION), 1)
+        self.assertIn("NO prueba subordinación", current.analysis_prompt)
         self.assertEqual(current.parameters, old.parameters)
         self.assertEqual(get_active_matching_config().pk, current.pk)
         self.assertEqual(current.parameters["rubric"]["critical_requirement_deduction"], "1.5")

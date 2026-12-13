@@ -174,7 +174,7 @@ class OmniRouteClientTests(SimpleTestCase):
         self.assertEqual(result.content, {"facts": [], "keywords": ["Analista"]})
         self.assertEqual(result.input_tokens, 250)
         body = json.loads(post.call_args.kwargs["json"]["messages"][1]["content"])
-        self.assertEqual(post.call_args.kwargs["json"]["max_tokens"], 2048)
+        self.assertEqual(post.call_args.kwargs["json"]["max_tokens"], 4096)
         self.assertEqual(body["cv"], "CV sintético con experiencia en SQL")
         self.assertIn('"source_excerpt"', post.call_args.kwargs["json"]["messages"][1]["content"])
 

@@ -33,7 +33,7 @@ JSON_OUTPUT_INSTRUCTION = (
 OUTPUT_TOKEN_LIMITS = {
     "scoring": 4096,
     "organization": 2048,
-    "profile_evidence": 2048,
+    "profile_evidence": 4096,
     "keywords": 512,
     "title_preselection": 2048,
 }

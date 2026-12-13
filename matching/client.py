@@ -74,11 +74,24 @@ class ModelCallResult:
 
 def request_model_analysis(
     *, profile_evidence: list[dict], search_phrases: list[str], locations: list[str], remote_ok: bool,
-    vacancy: dict, prompt: str, parameters: dict, rubric_version: int = RUBRIC_VERSION
+    vacancy: dict, prompt: str, parameters: dict, rubric_version: int = RUBRIC_VERSION,
+    check_level=False,
 ):
     if rubric_version != RUBRIC_VERSION:
         raise ValueError("Solo se admiten solicitudes con la rúbrica vigente.")
     criteria = RUBRIC_CRITERIA
+    schema = _analysis_json_schema(rubric_version)
+    if check_level:
+        schema["name"] += "_level"
+        schema["schema"]["properties"]["level_gap"] = {
+            "type": "object", "additionalProperties": False,
+            "properties": {
+                "target": {"type": "string", "maxLength": 240},
+                "duty": {"type": "string", "maxLength": 240},
+            },
+            "required": ["target", "duty"],
+        }
+        schema["schema"]["required"].append("level_gap")
     return _request_model_json(
         prompt=prompt,
         input_data={
@@ -87,6 +100,7 @@ def request_model_analysis(
             "vacancy": vacancy,
             "matching_parameters": parameters,
             "response_format": {
+                **({"level_gap": {"target": "", "duty": ""}} if check_level else {}),
                 "score_breakdown": {
                     key: {
                         "score": 0,
@@ -106,7 +120,7 @@ def request_model_analysis(
             },
         },
         temperature=float(parameters.get("temperature", 0.1)),
-        json_schema=_analysis_json_schema(rubric_version),
+        json_schema=schema,
         stage="scoring",
     )
 

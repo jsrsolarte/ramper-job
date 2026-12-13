@@ -59,6 +59,20 @@ EVIDENCE_STATUS_INSTRUCTION = (
     "Reserva contradicho para evidencia explícita de incompatibilidad."
 )
 
+ROLE_SCOPE_INSTRUCTION = (
+    "En alignment compara funciones, autonomía y alcance real con las alternativas de search_phrases. "
+    "Un cargo previo o coincidir en sector no implica querer ese nivel. Si todas las metas pertinentes "
+    "exigen liderazgo y la oferta solo ejecuta tareas individuales bajo supervisión, asigna 0 "
+    "(contradicho) a alignment, explica la diferencia en gaps y cita en alignment.evidence la meta y "
+    "las funciones. Nunca lo conviertas en requisito crítico ni lo descuentes en otros criterios. Si "
+    "alguna meta admite ese puesto, respétala aunque la trayectoria sea superior. Prioriza funciones "
+    "sobre títulos. Si falta información de alcance, declara la incertidumbre sin presumir desajuste. "
+    "No infieras rechazo por años de experiencia o estudios. Solo ante ese desajuste confirmado, "
+    "devuelve en level_gap.target una frase literal completa de search_phrases y en level_gap.duty una "
+    "cita literal de 12 a 240 caracteres de responsibilities o description que demuestre ejecución "
+    "subordinada. En cualquier otro caso devuelve ambas cadenas vacías."
+)
+
 DEFAULT_ANALYSIS_PROMPT = (
     "Compara la hoja de vida y los criterios del perfil con los requisitos y responsabilidades de la vacante. "
     "Evalúa solo evidencia disponible; no inventes experiencia, requisitos ni credenciales. "
@@ -122,6 +136,7 @@ def get_active_matching_config():
             ),
             PROFILE_EVIDENCE_ANALYSIS_INSTRUCTION,
             VACANCY_FACTS_INSTRUCTION,
+            ROLE_SCOPE_INSTRUCTION,
         ),
         organization_prompt=_versioned_prompt(
             config.organization_prompt if config else DEFAULT_ORGANIZATION_PROMPT,

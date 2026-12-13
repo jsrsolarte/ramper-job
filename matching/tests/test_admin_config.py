@@ -6,7 +6,7 @@ from unittest.mock import Mock, patch
 from jobs.models import Vacancy
 from matching.admin import MatchingConfigAdmin, VacancyAnalysisAdmin, reprocess_selected_analyses
 from matching.models import DEFAULT_SEARCH_PROMPT, PROMPT_VERSION, RUBRIC_VERSION, MatchingConfig, VacancyAnalysis, default_matching_parameters
-from matching.services import CRITICAL_COMPLETENESS_INSTRUCTION, EVIDENCE_STATUS_INSTRUCTION, get_active_matching_config
+from matching.services import CRITICAL_COMPLETENESS_INSTRUCTION, EVIDENCE_STATUS_INSTRUCTION, ROLE_SCOPE_INSTRUCTION, get_active_matching_config
 from matching.tasks import create_analysis
 from profiles.models import Profile, ProfileRevision
 
@@ -78,6 +78,9 @@ class VersionedConfigAdminTests(TestCase):
         self.assertIn("evidence de máximo 240 caracteres", current.analysis_prompt)
         self.assertIn("cumple, sin_evidencia o contradicho", current.analysis_prompt)
         self.assertIn(EVIDENCE_STATUS_INSTRUCTION, current.analysis_prompt)
+        self.assertEqual(current.analysis_prompt.count(ROLE_SCOPE_INSTRUCTION), 1)
+        self.assertEqual(current.parameters, old.parameters)
+        self.assertEqual(get_active_matching_config().pk, current.pk)
         self.assertEqual(current.parameters["rubric"]["critical_requirement_deduction"], "1.5")
 
     def test_legacy_rubric_config_is_replaced_without_changing_historical_analysis(self):

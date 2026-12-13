@@ -93,6 +93,7 @@ class MatchingProcessingTests(TestCase):
                 "conditions": [],
             },
             "rubric_version": 3,
+            "level_gap": {"target": "", "duty": ""},
             "critical_requirements": [],
             "score_breakdown": {
                 "skills": {"score": 2, "status": "cumple", "evidence": "Experiencia con SQL"},
@@ -148,6 +149,8 @@ class MatchingProcessingTests(TestCase):
         self.assertTrue(scoring_payload["profile_evidence"])
         self.assertTrue(all(fact.get("criteria") for fact in scoring_payload["profile_evidence"]))
         self.assertIn("profile_evidence", scoring_payload["prompt"])
+        self.assertTrue(scoring_payload["check_level"])
+        self.assertIn("level_gap.target", scoring_payload["prompt"])
 
     @patch("operations.scheduling.automatic_searches_paused", return_value=True)
     @patch("matching.tasks.request_model_analysis")
@@ -747,6 +750,7 @@ class MatchingProcessingTests(TestCase):
     def _valid_payload(self):
         return {
             "rubric_version": 3,
+            "level_gap": {"target": "", "duty": ""},
             "critical_requirements": [],
             "score_breakdown": {
                 "skills": {"score": 2, "status": "cumple", "evidence": "Experiencia con SQL"},

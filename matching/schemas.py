@@ -46,8 +46,36 @@ def validate_search_keywords(payload: dict) -> list[str]:
     return normalized
 
 
+LEVEL_LIMIT = Decimal("2.5")
+
+
+def _verified_level_gap(gap, alignment, phrases, vacancy):
+    """Only a cited leadership preference and a cited duty can justify a ceiling."""
+    if not isinstance(gap, dict) or set(gap) != {"target", "duty"}:
+        raise InvalidAnalysisError("analysis.level.schema", "Formato de nivel inválido.")
+    if gap == {"target": "", "duty": ""}:
+        return None
+    target, duty = gap["target"], gap["duty"]
+    duties = [vacancy.get(key) for key in ("responsibilities", "description")]
+    if (alignment["status"] != "contradicho" or not isinstance(target, str)
+            or not target.strip() or len(target) > 240 or target not in phrases
+            or not isinstance(duty, str) or not 12 <= len(duty.strip()) <= 240
+            or not any(isinstance(text, str) and duty in text for text in duties)):
+        raise InvalidAnalysisError("analysis.level.evidence", "El desajuste de nivel no tiene citas verificables.")
+    # A title alone never establishes subordination. An explicit interest
+    # in this exact role takes precedence over another search alternative.
+    title = str(vacancy.get("title") or "").strip().casefold()
+    if title and any(title == phrase.strip().casefold() for phrase in phrases):
+        return None
+    quality = vacancy.get("quality") or {}
+    if (quality.get("essential_content_sufficient") is False
+            or {"responsibilities", "description"}.intersection(quality.get("truncated_fields", []))):
+        return None
+    return gap
+
+
 def validate_analysis(payload: dict, *, rubric_version: int = RUBRIC_VERSION,
-                      critical_deduction=None) -> dict:
+                      critical_deduction=None, search_phrases=(), vacancy_facts=None) -> dict:
     if rubric_version != RUBRIC_VERSION:
         raise InvalidAnalysisError("analysis.rubric.version_unsupported", "La versión de rúbrica solicitada ya no está activa.")
     if not isinstance(payload, dict):
@@ -70,10 +98,18 @@ def validate_analysis(payload: dict, *, rubric_version: int = RUBRIC_VERSION,
     raw_score = max(Decimal("0"), min(Decimal("5"), raw_total - sum(
         (item["points"] for item in deductions), Decimal("0.0")
     )))
+    level_limit = None
+    if vacancy_facts is not None:
+        gap = _verified_level_gap(payload.get("level_gap"), score_breakdown["alignment"],
+                                  search_phrases, vacancy_facts)
+        if gap and raw_score > LEVEL_LIMIT:
+            level_limit = {**gap, "before": float(raw_score), "maximum": float(LEVEL_LIMIT)}
+            raw_score = LEVEL_LIMIT
     total = rounded_star_score(raw_score)
     return {
         "score": total,
         "raw_score": raw_score,
+        "level_limit": level_limit,
         "score_breakdown": score_breakdown,
         "critical_requirements": critical_requirements,
         "deductions": deductions,
@@ -178,7 +214,7 @@ def _string_list(value, label):
 
 
 @transaction.atomic
-def save_validated_analysis(analysis, payload: dict, *, quality_context=None):
+def save_validated_analysis(analysis, payload: dict, *, quality_context=None, vacancy_facts=None):
     if analysis.matching_config.rubric_version != RUBRIC_VERSION:
         raise InvalidAnalysisError("analysis.rubric.version_unsupported", "No se pueden guardar análisis con una rúbrica antigua.")
     parameters = analysis.matching_config.parameters or {}
@@ -192,6 +228,8 @@ def save_validated_analysis(analysis, payload: dict, *, quality_context=None):
         payload,
         rubric_version=analysis.matching_config.rubric_version,
         critical_deduction=deduction,
+        search_phrases=analysis.profile_revision.search_phrases,
+        vacancy_facts=vacancy_facts if analysis.matching_config.prompt_version >= 9 else None,
     )
     analysis.score = result["raw_score"]
     score_breakdown = {
@@ -204,6 +242,7 @@ def save_validated_analysis(analysis, payload: dict, *, quality_context=None):
     }
     analysis.score_breakdown = {
         **score_breakdown,
+        **({"level_limit": result["level_limit"]} if result["level_limit"] else {}),
         "critical_requirements": result["critical_requirements"],
         "deductions": [
             {**item, "points": float(item["points"])} for item in result["deductions"]

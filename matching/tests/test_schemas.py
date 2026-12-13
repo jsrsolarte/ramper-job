@@ -72,7 +72,7 @@ class AnalysisSchemaTests(TestCase):
         result.refresh_from_db(fields=["score_stars"])
 
         self.assertEqual(result.status, VacancyAnalysis.Status.COMPLETED)
-        self.assertEqual(result.score, Decimal("8.0"))
+        self.assertEqual(result.score, Decimal("4.0"))
         self.assertEqual(result.score_stars, Decimal("4.0"))
         self.assertEqual(result.organization_status, VacancyAnalysis.OrganizationStatus.DEFERRED)
         self.assertEqual(result.score_breakdown["deductions"][0]["points"], 1.0)

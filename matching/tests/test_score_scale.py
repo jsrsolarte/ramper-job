@@ -2,7 +2,7 @@ from decimal import Decimal
 from unittest import TestCase
 
 from matching.score_scale import (calculate_star_total, historical_profile_minimum,
-                                  historical_score_to_stars, meets_captured_legacy_threshold, rounded_star_score)
+                                  historical_score_to_stars, rounded_star_score)
 
 
 class ScoreScaleTests(TestCase):
@@ -15,7 +15,7 @@ class ScoreScaleTests(TestCase):
     def test_historical_score_and_profile_minimum_use_distinct_rules(self):
         self.assertEqual(historical_score_to_stars('6.5'), Decimal('3.5'))
         self.assertEqual(historical_score_to_stars('10'), Decimal('5'))
-        self.assertEqual(historical_profile_minimum(5), 3)
+        self.assertEqual(historical_profile_minimum(5), 2.5)
         self.assertEqual(historical_profile_minimum(0), 0)
         self.assertEqual(historical_profile_minimum(10), 5)
 
@@ -26,15 +26,6 @@ class ScoreScaleTests(TestCase):
         with self.assertRaises(ValueError):
             calculate_star_total(['-0.5'], [])
 
-    def test_pending_legacy_threshold_compares_before_rounding(self):
-        # 5.9/10 rounds to 3 stars, but is still below the captured 6/10 threshold.
-        self.assertEqual(historical_score_to_stars('5.9'), Decimal('3'))
-        self.assertFalse(meets_captured_legacy_threshold('2.95', 6))
-        self.assertTrue(meets_captured_legacy_threshold('3', 6))
-        self.assertTrue(meets_captured_legacy_threshold('0', 0))
-        with self.assertRaises(ValueError):
-            meets_captured_legacy_threshold('2', 11)
-
     def test_all_ten_point_steps_preserve_existing_visible_stars(self):
         for tenth in range(101):
             score = Decimal(tenth) / Decimal(10)
@@ -42,9 +33,9 @@ class ScoreScaleTests(TestCase):
             with self.subTest(score=score):
                 self.assertEqual(historical_score_to_stars(score), old_half_star_units / Decimal(2))
 
-    def test_all_legacy_profile_thresholds_map_to_whole_stars(self):
+    def test_all_legacy_profile_thresholds_preserve_half_stars(self):
         self.assertEqual([historical_profile_minimum(value) for value in range(11)],
-                         [0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5])
+                         [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5])
 
     def test_invalid_inputs_are_rejected(self):
         for value in ('NaN', 'Infinity', True, 'not-a-number'):

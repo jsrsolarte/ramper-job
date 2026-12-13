@@ -46,7 +46,7 @@ def discard_stale_recommendations(retention_days=None):
         status=VacancyAnalysis.Status.COMPLETED,
         profile_revision__version=F("profile__revision_number"),
         matching_config__rubric_version=RUBRIC_VERSION,
-        score__lte=10,
+        score_stars__isnull=False,
     ).exclude(score_breakdown={}).annotate(latest_result_id=Subquery(latest_result))
     candidates = candidates.filter(pk=F("latest_result_id")).select_related(
         "profile", "profile_revision", "vacancy"
@@ -69,7 +69,7 @@ def discard_stale_recommendations(retention_days=None):
                 profile_revision__version=profile.revision_number,
                 status=VacancyAnalysis.Status.COMPLETED,
                 matching_config__rubric_version=RUBRIC_VERSION,
-                score__lte=10,
+                score_stars__isnull=False,
             ).filter(
                 pk=Subquery(
                     VacancyAnalysis.objects.filter(

@@ -68,7 +68,7 @@ class PlatformStatisticsTests(TestCase):
             vacancy=vacancy,
             matching_config=config,
             status=status,
-            score=Decimal(str(score)) if status == VacancyAnalysis.Status.COMPLETED else None,
+            score=Decimal(str(score)) / 2 if status == VacancyAnalysis.Status.COMPLETED else None,
             score_breakdown={"skills": {"score": 1}},
             completed_at=completed_at if status == VacancyAnalysis.Status.COMPLETED else None,
         )

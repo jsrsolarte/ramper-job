@@ -111,7 +111,7 @@ class MatchingProcessingTests(TestCase):
         self.assertEqual(result.result, self.analysis.pk)
         self.assertEqual(self.analysis.status, VacancyAnalysis.Status.COMPLETED)
         self.assertEqual(self.analysis.profile_revision, self.revision)
-        self.assertEqual(self.analysis.score, 10)
+        self.assertEqual(self.analysis.score, 5)
         self.assertEqual(self.analysis.organization_status, VacancyAnalysis.OrganizationStatus.PENDING)
         attempt = AICallAttempt.objects.get(analysis=self.analysis)
         self.assertEqual(attempt.stage, AICallAttempt.Stage.SCORING)
@@ -350,8 +350,8 @@ class MatchingProcessingTests(TestCase):
         # preference changes before its analysis finishes.
         ProfileVacancyDiscovery.objects.filter(
             profile=self.profile, vacancy=self.vacancy,
-        ).update(auto_discard_threshold=9, auto_discard_evaluated_at=None)
-        self.profile.min_score = 7
+        ).update(auto_discard_threshold=4.5, auto_discard_evaluated_at=None)
+        self.profile.min_score = 3.5
         self.profile.save(update_fields=["min_score"])
         payload = self._valid_payload()
         payload["score_breakdown"]["skills"] = {
@@ -366,13 +366,13 @@ class MatchingProcessingTests(TestCase):
         analyze_vacancy_for_profile.apply(args=(self.analysis.pk,), throw=True)
         self.analysis.refresh_from_db()
         self.assertEqual(self.analysis.status, VacancyAnalysis.Status.COMPLETED)
-        self.assertEqual(self.analysis.score, 8)
+        self.assertEqual(self.analysis.score, 4)
         self.assertEqual(self.analysis.organization_status, VacancyAnalysis.OrganizationStatus.DEFERRED)
         follow_up = VacancyFollowUp.objects.get(profile=self.profile, vacancy=self.vacancy)
         self.assertEqual(follow_up.status, VacancyFollowUp.Status.DISCARDED)
         self.organization_dispatch.assert_not_called()
 
-        self.profile.min_score = 5
+        self.profile.min_score = 2.5
         self.profile.save(update_fields=["min_score"])
         with self.captureOnCommitCallbacks(execute=True):
             organization_ids = schedule_eligible_organizations.run(self.profile.pk)
@@ -380,7 +380,7 @@ class MatchingProcessingTests(TestCase):
         self.organization_dispatch.assert_not_called()
 
         self.analysis.refresh_from_db()
-        self.assertEqual(self.analysis.score, 8)
+        self.assertEqual(self.analysis.score, 4)
         follow_up.refresh_from_db()
         self.assertEqual(self.analysis.organization_status, VacancyAnalysis.OrganizationStatus.DEFERRED)
         self.assertEqual(follow_up.status, VacancyFollowUp.Status.DISCARDED)

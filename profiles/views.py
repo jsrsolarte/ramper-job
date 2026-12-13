@@ -1,3 +1,4 @@
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 import hashlib
 import json
@@ -89,21 +90,23 @@ def edit_profile(request):
     else:
         form = ProfileForm(instance=profile)
     try:
-        min_score_value = int(form["min_score"].value() or 0) if form.is_bound else (profile.min_score_stars or 0) * 2
-    except (TypeError, ValueError):
-        min_score_value = (profile.min_score_stars or 0) * 2
-    score_values = list(range(0, 11, 2))
+        min_score_value = Decimal(str((form["min_score"].value() if form.is_bound else profile.min_score) or 0))
+        if not min_score_value.is_finite():
+            min_score_value = profile.min_score or 0
+    except (TypeError, ValueError, InvalidOperation):
+        min_score_value = profile.min_score or 0
+    score_values = [Decimal(i) / 2 for i in range(11)]
     min_score_options = []
     for score_value in sorted(score_values):
         threshold_label = score_star_threshold_label(score_value)
         min_score_options.append({
-            "value": score_value,
+            "value": str(score_value),
             "percent": score_star_percent(score_value),
             "label": "Sin descarte" if score_value == 0 else threshold_label,
             "aria_label": (
                 "No descartar vacantes por puntaje"
                 if score_value == 0
-                else f"Descartar automáticamente vacantes nuevas con menos de {score_value // 2} estrellas"
+                else f"Descartar automáticamente vacantes nuevas con menos de {threshold_label}"
             ),
             "selected": score_value == min_score_value,
         })
@@ -113,7 +116,7 @@ def edit_profile(request):
         "min_score_value": min_score_value,
         "min_score_star_label": score_star_label(min_score_value),
         "min_score_star_threshold_label": score_star_threshold_label(min_score_value),
-        "min_score_star_percent": min_score_value * 10,
+        "min_score_star_percent": score_star_percent(min_score_value),
         "min_score_options": min_score_options,
         "push_vapid_public_key": settings.PUSH_VAPID_PUBLIC_KEY,
         "push_enabled_for_environment": bool(

@@ -140,7 +140,7 @@ class ProfileVacancyDiscovery(models.Model):
     profile = models.ForeignKey(Profile, on_delete=models.CASCADE, related_name="vacancy_discoveries")
     vacancy = models.ForeignKey(Vacancy, on_delete=models.CASCADE, related_name="profile_discoveries")
     first_found_at = models.DateTimeField(default=timezone.now)
-    auto_discard_threshold = models.PositiveSmallIntegerField(default=0)
+    auto_discard_threshold = models.DecimalField(max_digits=3, decimal_places=1, default=0, db_column="threshold_stars")
     auto_discard_evaluated_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
@@ -173,13 +173,13 @@ class VacancyAnalysis(models.Model):
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.PENDING)
     organized_description = models.TextField(blank=True)
     organized_content = models.JSONField(default=dict, blank=True)
-    score = models.DecimalField(max_digits=3, decimal_places=1, null=True, blank=True)
+    score = models.DecimalField(max_digits=4, decimal_places=2, null=True, blank=True, db_column="raw_stars", verbose_name="estrellas sin redondear")
     score_stars = models.GeneratedField(
         expression=models.Case(
             models.When(
-                score__gte=0, score__lte=10,
+                score__gte=0, score__lte=5,
                 then=models.ExpressionWrapper(
-                    models.functions.Floor(models.F("score") + models.Value(0.5)) / models.Value(2.0),
+                    models.functions.Floor(models.F("score") * 2 + models.Value(0.5)) / models.Value(2.0),
                     output_field=models.DecimalField(max_digits=2, decimal_places=1),
                 ),
             ),

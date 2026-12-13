@@ -66,7 +66,7 @@ def reprocess_selected_analyses(modeladmin, request, queryset):
 
 @admin.register(VacancyAnalysis)
 class VacancyAnalysisAdmin(admin.ModelAdmin):
-    list_display = ("profile", "vacancy", "status", "score", "matching_config", "created_at")
+    list_display = ("profile", "vacancy", "status", "score_stars", "matching_config", "created_at")
     list_filter = ("status", "matching_config", "vacancy__source")
     search_fields = ("profile__owner__username", "vacancy__title", "vacancy__company")
     readonly_fields = tuple(field.name for field in VacancyAnalysis._meta.fields)

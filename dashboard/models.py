@@ -85,7 +85,7 @@ class VacancyAnalysisReport(models.Model):
     reason = models.CharField(max_length=24, choices=Reason.choices)
     explanation = models.CharField(max_length=1200, blank=True)
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.PENDING)
-    score_snapshot = models.DecimalField(max_digits=4, decimal_places=1, null=True, blank=True)
+    score_snapshot = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True, db_column="raw_stars_snapshot")
     stars_snapshot = models.DecimalField(max_digits=2, decimal_places=1, null=True, blank=True)
     provisional_snapshot = models.BooleanField(default=False)
     rubric_version_snapshot = models.PositiveSmallIntegerField(default=0)

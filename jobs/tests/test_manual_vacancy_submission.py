@@ -257,7 +257,7 @@ class ManualVacancySubmissionTaskTests(TestCase):
             vacancy=vacancy,
             matching_config=config,
             status=VacancyAnalysis.Status.COMPLETED,
-            score="8.0",
+            score="4.0",
         )
         follow_up = VacancyFollowUp.objects.create(
             profile=profile,
@@ -286,10 +286,10 @@ class ManualVacancySubmissionTaskTests(TestCase):
     ):
         config = self.make_matching_config()
         first_profile, first_revision = self.make_profile(
-            "first-eligible", location="Medellín", min_score=6,
+            "first-eligible", location="Medellín", min_score=3,
         )
         second_profile, second_revision = self.make_profile(
-            "second-eligible", location="Valle de Aburrá", min_score=4,
+            "second-eligible", location="Valle de Aburrá", min_score=2,
         )
         submission = self.create_submission(location="Medellín", modality="presencial")
 
@@ -316,7 +316,7 @@ class ManualVacancySubmissionTaskTests(TestCase):
                 "profile_id", "auto_discard_threshold",
             )
         )
-        self.assertEqual(thresholds, {first_profile.pk: 6, second_profile.pk: 4})
+        self.assertEqual(thresholds, {first_profile.pk: 3, second_profile.pk: 2})
 
         first_follow_up = VacancyFollowUp.objects.create(
             profile=first_profile,

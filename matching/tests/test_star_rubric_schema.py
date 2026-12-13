@@ -30,7 +30,7 @@ class StarRubricSchemaTests(SimpleTestCase):
         data['critical_requirements'] = [{'requirement': 'Licencia', 'status': 'contradicho', 'evidence': 'No cuenta con ella'}]
         self.assertEqual(validate_analysis(data, rubric_version=3, critical_deduction='1')['score'], Decimal('3.5'))
 
-    def test_captured_threshold_uses_unrounded_total_before_half_star_rounding(self):
+    def test_precision_is_retained_but_eligibility_uses_visible_stars(self):
         data = self.payload()
         data['score_breakdown'] = {
             'skills': {'score': 1.45, 'status': 'parcial', 'evidence': 'Parcial'},
@@ -41,7 +41,7 @@ class StarRubricSchemaTests(SimpleTestCase):
         }
         result = validate_analysis(data, rubric_version=3, critical_deduction='1')
         self.assertEqual(result['score'], Decimal('3'))
-        self.assertEqual(result['threshold_score'], Decimal('5.90'))
+        self.assertEqual(result['raw_score'], Decimal('2.95'))
 
     def test_rejects_values_exceeding_new_maximum_or_precision(self):
         for value in (2.1, 1.234):

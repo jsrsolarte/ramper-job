@@ -27,7 +27,7 @@ def refresh_vacancy_organizations(sender, instance, created, **kwargs):
     if created or not getattr(instance, "_organization_content_changed", False):
         return
     for analysis in instance.analyses.filter(
-        status="completed", score__gte=0
+        status="completed", score_stars__isnull=False
     ).select_related("profile", "matching_config"):
         transaction.on_commit(lambda item_id=analysis.pk: _queue_current_organization(item_id))
 

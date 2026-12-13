@@ -3,14 +3,14 @@ document.addEventListener("DOMContentLoaded", () => {
     const output = document.querySelector(`output[for="${slider.id}"]`);
     if (!output) return;
     const updateScoreLabel = () => {
-      const stars = (Number(slider.value) / 2).toFixed(1).replace(".", ",");
+      const stars = (Number(slider.value)).toFixed(1).replace(".", ",");
       const starThreshold = stars.endsWith(",0") ? stars.slice(0, -2) : stars;
       const label = `${starThreshold} ${starThreshold === "1" ? "estrella" : "estrellas"} o más`;
       const labelContent = output.querySelector("[data-score-label]");
       const starContent = output.querySelector("[data-score-stars]");
       if (labelContent) labelContent.textContent = label;
       else output.textContent = label;
-      if (starContent) starContent.style.setProperty("--score-fill", `${Number(slider.value) * 10}%`);
+      if (starContent) starContent.style.setProperty("--score-fill", `${Number(slider.value) * 20}%`);
       output.value = label;
       slider.setAttribute("aria-valuetext", label);
     };

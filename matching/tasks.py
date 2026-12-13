@@ -485,14 +485,14 @@ def queue_organization(analysis):
     analysis = VacancyAnalysis.objects.select_for_update().select_related(
         "vacancy", "matching_config", "profile"
     ).get(pk=analysis.pk)
-    if analysis.status != VacancyAnalysis.Status.COMPLETED or analysis.score is None:
+    if analysis.status != VacancyAnalysis.Status.COMPLETED or analysis.score_stars is None:
         return None
     discovery, _ = ProfileVacancyDiscovery.objects.select_for_update().get_or_create(
         profile=analysis.profile,
         vacancy=analysis.vacancy,
         defaults={"auto_discard_threshold": analysis.profile.min_score or 0},
     )
-    if discovery.auto_discard_threshold > 0 and analysis.score < discovery.auto_discard_threshold:
+    if discovery.auto_discard_threshold > 0 and analysis.score_stars < discovery.auto_discard_threshold:
         analysis.organization_status = VacancyAnalysis.OrganizationStatus.DEFERRED
         analysis.save(update_fields=["organization_status", "updated_at"])
         return None

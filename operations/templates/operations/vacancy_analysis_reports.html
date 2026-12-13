@@ -15,7 +15,7 @@
 <section class="results-list">
 {% for report in reports %}<article class="panel">
   <p><strong>{{ report.get_reason_display }}</strong> · {{ report.get_status_display }} · <time datetime="{{ report.created_at|date:'c' }}">{{ report.created_at|date:"d/m/Y H:i" }}</time></p>
-  <p>{{ report.profile }} · {{ report.analysis.vacancy.title }} · {% if report.score_snapshot != None %}{{ report.score_snapshot }}/10{% else %}—/10{% endif %}{% if report.provisional_snapshot %} (provisional){% endif %} · rúbrica v{{ report.rubric_version_snapshot }}</p>
+  <p>{{ report.profile }} · {{ report.analysis.vacancy.title }} · {% if report.stars_snapshot != None %}{{ report.stars_snapshot|floatformat:1 }} de 5 estrellas{% else %}Sin calificación{% endif %}{% if report.provisional_snapshot %} (provisional){% endif %} · rúbrica v{{ report.rubric_version_snapshot }}</p>
   {% if report.explanation %}<p>{{ report.explanation|linebreaksbr }}</p>{% endif %}
   <form method="post">{% csrf_token %}<input type="hidden" name="report_id" value="{{ report.pk }}"><label>Estado <select name="status">{% for value,label in statuses %}<option value="{{ value }}"{% if report.status == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
     <label>Nota interna <textarea name="internal_note" maxlength="1200" rows="2">{{ report.internal_note }}</textarea></label><button class="button button-secondary">Guardar revisión</button></form>

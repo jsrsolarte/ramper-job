@@ -693,7 +693,7 @@ def dashboard(request):
                         Q(status=VacancyAnalysis.Status.COMPLETED)
                         & Q(profile__vacancy_discoveries__vacancy_id=F("vacancy_id"))
                         & Q(profile__vacancy_discoveries__auto_discard_threshold__gt=0)
-                        & Q(score__lt=F("profile__vacancy_discoveries__auto_discard_threshold"))
+                        & Q(score_stars__lt=F("profile__vacancy_discoveries__auto_discard_threshold"))
                     ),
                     distinct=True,
                 ),

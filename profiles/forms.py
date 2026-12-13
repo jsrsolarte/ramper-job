@@ -13,13 +13,13 @@ class ProfileForm(forms.ModelForm):
             "Tus vacantes y análisis seguirán disponibles. Al reanudar, participarás en el siguiente ciclo normal."
         ),
     )
-    min_score = forms.IntegerField(
+    min_score = forms.DecimalField(
         required=False,
         min_value=0,
-        max_value=10,
-        label="Descarte automático por puntaje",
+        max_value=5,
+        label="Mínimo de estrellas para conservar una vacante",
         help_text=(
-            "Las vacantes nuevas con un puntaje inferior a este valor pasarán automáticamente a Descartadas. "
+            "Las vacantes nuevas con menos estrellas de las seleccionadas pasarán automáticamente a Descartadas. "
             "Los cambios aplican solo a vacantes encontradas después de guardar; 0 desactiva el descarte por puntaje."
         ),
         widget=forms.HiddenInput(),
@@ -82,8 +82,8 @@ class ProfileForm(forms.ModelForm):
         if "min_score" not in self.data:
             return self.instance.min_score or 0
         value = self.cleaned_data["min_score"]
-        if value % 2:
-            raise forms.ValidationError("Elige un mínimo entero entre 0 y 5 estrellas.")
+        if value is None or (value * 2) % 1:
+            raise forms.ValidationError("Elige entre 0 y 5 estrellas en pasos de media estrella.")
         return value
 
     def clean_search_enabled(self):

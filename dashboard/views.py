@@ -20,7 +20,7 @@ from dashboard.services import (
 )
 from dashboard.time_format import publication_age, relative_age
 from jobs.models import JobSourceStatus
-from matching.models import AICallAttempt, HISTORICAL_RUBRIC_CRITERIA_V2, RUBRIC_CRITERIA, VacancyAnalysis
+from matching.models import AICallAttempt, RUBRIC_CRITERIA, VacancyAnalysis
 from operations.scheduling import next_periodic_refresh_schedule
 from profiles.models import Profile
 from profiles.locations import vacancy_location_eligibility, vacancy_location_is_eligible
@@ -35,7 +35,7 @@ def _current_score_analyses(profile):
 def home(request):
     profile = Profile.objects.filter(owner=request.user).first()
     if profile:
-        profile.min_score_star_threshold_label = score_star_threshold_label((profile.min_score_stars or 0) * 2)
+        profile.min_score_star_threshold_label = score_star_threshold_label(profile.min_score or 0)
     analyses = VacancyAnalysis.objects.none()
     score_summary = build_score_summary([])
     score_filter = None
@@ -70,7 +70,7 @@ def home(request):
         follow_up_counts, follow_ups = dashboard_follow_up_summary(profile, analyses)
         score_summary = build_score_summary(
             (analysis.score_stars for analysis in analyses),
-            minimum_score=profile.min_score_stars or 0,
+            minimum_score=profile.min_score or 0,
         )
         now = timezone.now()
         for analysis in analyses:
@@ -125,7 +125,7 @@ def home(request):
         }]
         score_filter_options.extend({
             "value": format(score, "f").rstrip("0").rstrip(".") if "." in format(score, "f") else format(score, "f"),
-            "label": score_star_label(Decimal(score) * 2),
+            "label": score_star_label(score),
             "percent": int(Decimal(score) * 20),
             "selected": score == score_filter,
         } for score in available_scores)
@@ -147,8 +147,8 @@ def home(request):
             analysis.location_coverage_unconfirmed = (
                 vacancy_location_eligibility(vacancy, analysis.profile_revision) == "unconfirmed"
             )
-            analysis.score_star_percent = score_star_percent(analysis.score)
-            analysis.score_star_label = score_star_label(analysis.score)
+            analysis.score_star_percent = score_star_percent(analysis.score_stars)
+            analysis.score_star_label = score_star_label(analysis.score_stars)
             details = (vacancy.raw_data or {}).get("details") or {}
 
             def clean(value):
@@ -216,22 +216,23 @@ def home(request):
             }
             breakdown = analysis.score_breakdown or {}
             is_current_rubric = analysis.matching_config.rubric_version == 3
-            rubric_criteria = RUBRIC_CRITERIA if is_current_rubric else HISTORICAL_RUBRIC_CRITERIA_V2
+            rubric_criteria = RUBRIC_CRITERIA
+            scale = 1 if is_current_rubric else 2
             analysis.rubric_details = [
                 {
                     "label": definition["label"],
-                    "score": breakdown.get(key, {}).get("score", 0),
-                    "max_score": breakdown.get(key, {}).get(
-                        "max_score",
-                        Decimal(str(definition["max_score"])) / (2 if is_current_rubric else 1),
-                    ),
+                    "score": Decimal(str(breakdown.get(key, {}).get("score", 0))) / scale,
+                    "max_score": definition["max_score"],
                     "status": status_labels.get(breakdown.get(key, {}).get("status"), "Sin información"),
                     "evidence": breakdown.get(key, {}).get("evidence", ""),
                 }
                 for key, definition in rubric_criteria.items()
             ]
             analysis.critical_requirements = breakdown.get("critical_requirements", [])
-            analysis.score_deductions = breakdown.get("deductions", [])
+            analysis.score_deductions = [
+                {**item, "points": Decimal(str(item["points"])) / scale}
+                for item in breakdown.get("deductions", []) if isinstance(item, dict) and "points" in item
+            ]
     pending_count = 0
     if profile:
         current_revision = profile.revisions.filter(version=profile.revision_number).first()
@@ -291,7 +292,7 @@ def home(request):
             "score_distribution_sample_size": score_summary["sample_size"],
             "score_distribution_maximum_count": score_summary["maximum_count"],
             "score_recommended_min": score_summary["suggested_score"],
-            "score_recommended_percent": score_star_percent(Decimal(score_summary["suggested_score"]) * 2) if score_summary["suggested_score"] is not None else 0,
+            "score_recommended_percent": score_star_percent(score_summary["suggested_score"]) if score_summary["suggested_score"] is not None else 0,
             "score_recommended_count": score_summary["suggested_count"],
             "score_recommendation_below_profile": score_summary["suggestion_below_profile"],
             "unavailable_sources": unavailable_sources,
@@ -300,7 +301,7 @@ def home(request):
         "score_filter_value": score_filter if score_filter is not None else "all",
         "score_filter_options": score_filter_options if profile else [],
             "score_filter_star_percent": int((score_filter if score_filter is not None else 0) * 20),
-            "score_filter_star_label": score_star_threshold_label((score_filter or 0) * 2),
+            "score_filter_star_label": score_star_threshold_label(score_filter or 0),
             "follow_up_choices": VacancyFollowUp.Status.choices,
             "follow_up_status": follow_up_status,
         "follow_up_state_name": state_names[follow_up_status],
@@ -359,11 +360,11 @@ def report_analysis(request, analysis_id):
 def analysis(request):
     profile = Profile.objects.filter(owner=request.user).first()
     if profile:
-        profile.min_score_star_threshold_label = score_star_threshold_label((profile.min_score_stars or 0) * 2)
+        profile.min_score_star_threshold_label = score_star_threshold_label(profile.min_score or 0)
     score_analyses, _revision, _archived_vacancy_ids = _current_score_analyses(profile)
     score_summary = build_score_summary(
         (analysis.score_stars for analysis in score_analyses),
-        minimum_score=(profile.min_score_stars or 0) if profile else 0,
+        minimum_score=(profile.min_score or 0) if profile else 0,
     )
     return render(
         request,

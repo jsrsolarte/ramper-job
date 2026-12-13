@@ -59,7 +59,7 @@ TOUR_STEPS = (
     {
         "id": "stars",
         "title": "Filtra recomendaciones por estrellas",
-        "text": "En Recomendaciones puedes filtrar por un mínimo de estrellas y ver las vacantes con ese puntaje o más. Este filtro no cambia el umbral de tu perfil ni el estado de ninguna vacante.",
+        "text": "En Recomendaciones puedes filtrar por la calificación exacta en estrellas. Este filtro no cambia el umbral de tu perfil ni el estado de ninguna vacante.",
         "url_name": "dashboard:home",
         "target": "score-filter",
         "fallback_target": "dashboard-content",

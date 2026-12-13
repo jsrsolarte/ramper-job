@@ -93,7 +93,7 @@ class VacancyLinkTests(TestCase):
             status=VacancyAnalysis.Status.COMPLETED,
             organized_description="Lidera proyectos y coordina equipos.",
             organized_content={"keywords": ["Lidera proyectos", "coordina equipos"]},
-            score=9,
+            score=4.5,
             score_breakdown={"requisitos": {"score": 4}},
             reasons=["Experiencia liderando"],
             gaps=["No menciona PMP"],

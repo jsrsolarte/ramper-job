@@ -2,7 +2,7 @@ from decimal import Decimal, ROUND_HALF_UP
 
 
 def _rounded_half_star_units(score):
-    value = Decimal(str(score)).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+    value = (Decimal(str(score)) * 2).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
     return max(0, min(10, int(value)))
 
 
@@ -13,8 +13,7 @@ def score_star_percent(score):
 
 def score_star_states(score):
     """Return five discrete full, half, or empty star states for a 0–5 value."""
-    value = (Decimal(str(score)) * 2).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
-    half_units = max(0, min(10, int(value)))
+    half_units = _rounded_half_star_units(score)
     return [
         "full" if half_units >= index * 2 + 2
         else "half" if half_units == index * 2 + 1

@@ -16,29 +16,24 @@ class GeneratedStarScoreTests(TestCase):
         vacancy = Vacancy.objects.create(source='test', title='Vacante sintética', original_url='https://example.test/star-score')
         config = MatchingConfig.objects.create(version=1, analysis_prompt='Prueba', organization_prompt='Prueba')
         self.analysis = VacancyAnalysis.objects.create(profile=profile, profile_revision=revision,
-            vacancy=vacancy, matching_config=config, score=Decimal('6.5'))
+            vacancy=vacancy, matching_config=config, score=Decimal('3.25'))
 
-    def test_old_profile_writes_generate_whole_star_minimum_without_overwriting_source(self):
+    def test_every_half_star_minimum_round_trips(self):
         profile = self.analysis.profile
-        for original, expected in enumerate([0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5]):
-            Profile.objects.filter(pk=profile.pk).update(min_score=original)
+        for step in range(11):
+            minimum = Decimal(step) / 2
+            Profile.objects.filter(pk=profile.pk).update(min_score=minimum)
             profile.refresh_from_db()
-            with self.subTest(original=original):
-                self.assertEqual(profile.min_score, original)
-                self.assertEqual(profile.min_score_stars, expected)
+            self.assertEqual(profile.min_score, minimum)
 
-    def test_existing_score_is_preserved_and_stars_are_generated(self):
-        self.analysis.refresh_from_db()
-        self.assertEqual(self.analysis.score, Decimal('6.5'))
-        self.assertEqual(self.analysis.score_stars, Decimal('3.5'))
+    def test_precision_and_visible_score(self):
+        for raw, visible in [('3.25', '3.5'), ('2.95', '3.0'), ('2.74', '2.5')]:
+            VacancyAnalysis.objects.filter(pk=self.analysis.pk).update(score=Decimal(raw))
+            self.analysis.refresh_from_db()
+            self.assertEqual(self.analysis.score, Decimal(raw))
+            self.assertEqual(self.analysis.score_stars, Decimal(visible))
 
-    def test_old_worker_update_recalculates_stars_and_rollback_keeps_original(self):
-        VacancyAnalysis.objects.filter(pk=self.analysis.pk).update(score=Decimal('5.9'))
-        self.analysis.refresh_from_db()
-        self.assertEqual(self.analysis.score, Decimal('5.9'))
-        self.assertEqual(self.analysis.score_stars, Decimal('3.0'))
-
-    def test_new_rubric_write_keeps_old_worker_scale_and_generated_star_score(self):
+    def test_new_result_retains_unrounded_stars(self):
         from matching.schemas import save_validated_analysis
 
         config = self.analysis.matching_config
@@ -55,16 +50,36 @@ class GeneratedStarScoreTests(TestCase):
                    }}
         save_validated_analysis(self.analysis, payload)
         self.analysis.refresh_from_db()
-        self.assertEqual(self.analysis.score, Decimal('9.0'))
+        self.assertEqual(self.analysis.score, Decimal('4.25'))
         self.assertEqual(self.analysis.score_stars, Decimal('4.5'))
         self.assertEqual(self.analysis.score_breakdown['skills']['score'], 1.25)
+
+    def test_threshold_matches_display_at_rounding_boundary(self):
+        from dashboard.models import VacancyFollowUp
+        from matching.models import ProfileVacancyDiscovery
+        from matching.schemas import save_validated_analysis
+        from matching.tests.test_star_rubric_schema import StarRubricSchemaTests
+
+        analysis = self.analysis
+        analysis.matching_config.rubric_version = 3
+        ProfileVacancyDiscovery.objects.create(
+            profile=analysis.profile, vacancy=analysis.vacancy, auto_discard_threshold=3,
+        )
+        data = StarRubricSchemaTests().payload()
+        data["score_breakdown"]["skills"].update(score=0.45, status="parcial")
+        data["score_breakdown"]["experience"].update(score=0.5, status="parcial")
+        save_validated_analysis(analysis, data)
+        analysis.refresh_from_db()
+        self.assertEqual(analysis.score, Decimal("2.95"))
+        self.assertEqual(analysis.score_stars, Decimal("3"))
+        self.assertFalse(VacancyFollowUp.objects.filter(status="discarded").exists())
 
     def test_all_legacy_tenths_match_the_conversion_rule(self):
         from matching.score_scale import historical_score_to_stars
 
         for tenth in range(101):
             score = Decimal(tenth) / Decimal(10)
-            VacancyAnalysis.objects.filter(pk=self.analysis.pk).update(score=score)
+            VacancyAnalysis.objects.filter(pk=self.analysis.pk).update(score=score / 2)
             self.analysis.refresh_from_db()
             with self.subTest(score=score):
                 self.assertEqual(self.analysis.score_stars, historical_score_to_stars(score))
@@ -110,7 +125,7 @@ class StarScoreMigrationTests(__import__('django.test', fromlist=['TransactionTe
             vacancy = Vacancy.objects.create(source='test', title='Prueba', original_url='https://example.test/migration')
             config = MatchingConfig.objects.create(version=1, analysis_prompt='Prueba', organization_prompt='Prueba')
             original = VacancyAnalysis.objects.create(profile=profile, profile_revision=revision,
-                vacancy=vacancy, matching_config=config, score=Decimal('6.5'),
+                vacancy=vacancy, matching_config=config, score=Decimal('3.25'),
                 score_breakdown={'evidence': 'sintética'})
 
             executor.migrate(previous)

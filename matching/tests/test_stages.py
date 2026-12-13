@@ -22,7 +22,7 @@ class StagedAnalysisTests(TestCase):
     def setUp(self):
         user = get_user_model().objects.create_user("member")
         self.profile = Profile.objects.create(
-            owner=user, revision_number=1, min_score=7, cv_file="profiles/1/cv/v1.pdf"
+            owner=user, revision_number=1, min_score=3.5, cv_file="profiles/1/cv/v1.pdf"
         )
         revision = ProfileRevision.objects.create(profile=self.profile, version=1)
         self.vacancy = Vacancy.objects.create(
@@ -35,7 +35,7 @@ class StagedAnalysisTests(TestCase):
         )
         self.analysis = VacancyAnalysis.objects.create(
             profile=self.profile, profile_revision=revision, vacancy=self.vacancy,
-            matching_config=self.config, status=VacancyAnalysis.Status.COMPLETED, score=8,
+            matching_config=self.config, status=VacancyAnalysis.Status.COMPLETED, score=4,
         )
 
     @patch("matching.tasks.organize_vacancy.delay")
@@ -43,11 +43,11 @@ class StagedAnalysisTests(TestCase):
         with self.captureOnCommitCallbacks(execute=True):
             first = queue_organization(self.analysis)
             other_user = get_user_model().objects.create_user("relative")
-            other_profile = Profile.objects.create(owner=other_user, revision_number=1, min_score=6)
+            other_profile = Profile.objects.create(owner=other_user, revision_number=1, min_score=3)
             revision = ProfileRevision.objects.create(profile=other_profile, version=1)
             second = VacancyAnalysis.objects.create(
                 profile=other_profile, profile_revision=revision, vacancy=self.vacancy,
-                matching_config=self.config, status=VacancyAnalysis.Status.COMPLETED, score=9,
+                matching_config=self.config, status=VacancyAnalysis.Status.COMPLETED, score=4.5,
             )
 
             shared = queue_organization(second)
@@ -72,7 +72,7 @@ class StagedAnalysisTests(TestCase):
         self.analysis.refresh_from_db()
         organization.refresh_from_db()
         attempt = AICallAttempt.objects.get(organization=organization)
-        self.assertEqual(self.analysis.score, 8)
+        self.assertEqual(self.analysis.score, 4)
         self.assertEqual(self.analysis.organization_status, VacancyAnalysis.OrganizationStatus.COMPLETED)
         self.assertEqual(organization.content["keywords"], ["Procesos"])
         self.assertEqual(attempt.stage, AICallAttempt.Stage.ORGANIZATION)
@@ -105,11 +105,11 @@ class StagedAnalysisTests(TestCase):
 
     @patch("matching.tasks.organize_vacancy.delay")
     def test_changing_profile_threshold_does_not_requeue_existing_vacancies(self, dispatch):
-        self.profile.min_score = 9
+        self.profile.min_score = 4.5
         self.profile.save(update_fields=["min_score"])
         self.assertEqual(schedule_eligible_organizations.run(self.profile.pk), [])
 
-        self.profile.min_score = 7
+        self.profile.min_score = 3.5
         self.profile.save(update_fields=["min_score"])
         with self.captureOnCommitCallbacks(execute=True):
             queued = schedule_eligible_organizations.run(self.profile.pk)
@@ -117,7 +117,7 @@ class StagedAnalysisTests(TestCase):
         self.assertEqual(queued, [])
         self.assertEqual(dispatch.call_count, 0)
         self.analysis.refresh_from_db()
-        self.assertEqual(self.analysis.score, 8)
+        self.assertEqual(self.analysis.score, 4)
         self.assertEqual(self.analysis.organization_status, VacancyAnalysis.OrganizationStatus.DEFERRED)
 
     def test_content_or_config_change_uses_a_new_organization_version(self):
@@ -175,11 +175,11 @@ class ConcurrentOrganizationQueueTests(TransactionTestCase):
         self.analyses = []
         for username in ("one", "two"):
             user = get_user_model().objects.create_user(username)
-            profile = Profile.objects.create(owner=user, revision_number=1, min_score=5)
+            profile = Profile.objects.create(owner=user, revision_number=1, min_score=2.5)
             revision = ProfileRevision.objects.create(profile=profile, version=1)
             self.analyses.append(VacancyAnalysis.objects.create(
                 profile=profile, profile_revision=revision, vacancy=self.vacancy, matching_config=self.config,
-                status=VacancyAnalysis.Status.COMPLETED, score=8,
+                status=VacancyAnalysis.Status.COMPLETED, score=4,
             ).pk)
 
     @patch("matching.tasks.organize_vacancy.delay")

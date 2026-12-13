@@ -59,7 +59,7 @@ class VersionedConfigAdminTests(TestCase):
         vacancy = Vacancy.objects.create(source="ejemplo", title="Analista", original_url="https://example.test/analista")
         historical = VacancyAnalysis.objects.create(
             profile=profile, profile_revision=revision, vacancy=vacancy, matching_config=old,
-            status=VacancyAnalysis.Status.COMPLETED, score=7,
+            status=VacancyAnalysis.Status.COMPLETED, score=3.5,
         )
 
         current = get_active_matching_config()
@@ -69,7 +69,7 @@ class VersionedConfigAdminTests(TestCase):
         self.assertFalse(old.is_active)
         self.assertEqual(old.analysis_prompt, "Prompt anterior")
         self.assertEqual(historical.matching_config_id, old.pk)
-        self.assertEqual(historical.score, 7)
+        self.assertEqual(historical.score, 3.5)
         self.assertEqual(current.prompt_version, PROMPT_VERSION)
         self.assertIn(CRITICAL_COMPLETENESS_INSTRUCTION, current.analysis_prompt)
         self.assertIn("como máximo tres elementos en cada lista", current.analysis_prompt)
@@ -91,7 +91,7 @@ class VersionedConfigAdminTests(TestCase):
         vacancy = Vacancy.objects.create(source="ejemplo", title="Analista", original_url="https://example.test/legacy")
         historical = VacancyAnalysis.objects.create(
             profile=profile, profile_revision=revision, vacancy=vacancy, matching_config=old,
-            status=VacancyAnalysis.Status.COMPLETED, score=8,
+            status=VacancyAnalysis.Status.COMPLETED, score=4,
             score_breakdown={"skills": {"score": 4}},
         )
 
@@ -101,7 +101,7 @@ class VersionedConfigAdminTests(TestCase):
         historical.refresh_from_db()
         self.assertFalse(old.is_active)
         self.assertEqual(old.rubric_version, 2)
-        self.assertEqual(historical.score, 8)
+        self.assertEqual(historical.score, 4)
         self.assertEqual(historical.score_breakdown["skills"]["score"], 4)
         self.assertEqual(current.rubric_version, RUBRIC_VERSION)
         self.assertEqual(current.parameters["rubric"], default_matching_parameters()["rubric"])
@@ -163,7 +163,7 @@ class VersionedConfigAdminTests(TestCase):
             vacancy=vacancy,
             matching_config=old_config,
             status=VacancyAnalysis.Status.COMPLETED,
-            score=55,
+            score=5,
         )
         analysis_admin = VacancyAnalysisAdmin(VacancyAnalysis, self.site)
         queryset = VacancyAnalysis.objects.filter(pk=previous.pk)

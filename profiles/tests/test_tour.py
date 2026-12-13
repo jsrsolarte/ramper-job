@@ -233,7 +233,7 @@ class GuidedTourProgressTests(TestCase):
             search_phrases=["Analista de procesos"],
             locations=["Medellín"],
             remote_ok=True,
-            min_score=6,
+            min_score=3,
         )
         self.client.force_login(self.applicant)
 
@@ -244,7 +244,7 @@ class GuidedTourProgressTests(TestCase):
         self.assertEqual(profile.search_phrases, ["Analista de procesos"])
         self.assertEqual(profile.locations, ["Medellín"])
         self.assertTrue(profile.remote_ok)
-        self.assertEqual(profile.min_score, 6)
+        self.assertEqual(profile.min_score, 3)
 
     def test_invalid_actions_and_get_mutations_are_rejected(self):
         self.client.force_login(self.applicant)
@@ -434,7 +434,7 @@ class MandatoryProfileSaveTests(TestCase):
         })
         self.assertEqual(response.status_code, 200)
         self.assertIn("min_score", response.context["form"].errors)
-        self.assertContains(response, "Asegúrese de que este valor sea menor o igual a 10")
+        self.assertContains(response, "Asegúrese de que este valor sea menor o igual a 5")
         profile.refresh_from_db()
         self.assertEqual(profile.search_phrases, ["Original"])
         self.assertEqual(profile.locations, [])

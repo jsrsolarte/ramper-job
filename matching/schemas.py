@@ -2,7 +2,7 @@ from decimal import Decimal, InvalidOperation
 from django.db import transaction
 from django.utils import timezone
 
-from .score_scale import calculate_star_total
+from .score_scale import rounded_star_score
 
 from .models import (
     CRITICAL_REQUIREMENT_DEDUCTION,
@@ -66,16 +66,14 @@ def validate_analysis(payload: dict, *, rubric_version: int = RUBRIC_VERSION,
         for item in critical_requirements if item["status"] == "contradicho"
     ]
     raw_total = sum((item["score"] for item in score_breakdown.values()), Decimal("0.0"))
-    # Keep the unrounded sum for discovery decisions. The displayed score is
-    # rounded only after every criterion and deduction has been applied.
-    threshold_score = max(Decimal("0"), min(Decimal("5"), raw_total - sum(
+    # Retain precision for audit, but make every eligibility decision on visible stars.
+    raw_score = max(Decimal("0"), min(Decimal("5"), raw_total - sum(
         (item["points"] for item in deductions), Decimal("0.0")
-    ))) * 2
-    total = calculate_star_total((item["score"] for item in score_breakdown.values()),
-                                 (item["points"] for item in deductions))
+    )))
+    total = rounded_star_score(raw_score)
     return {
         "score": total,
-        "threshold_score": threshold_score,
+        "raw_score": raw_score,
         "score_breakdown": score_breakdown,
         "critical_requirements": critical_requirements,
         "deductions": deductions,
@@ -195,9 +193,7 @@ def save_validated_analysis(analysis, payload: dict, *, quality_context=None):
         rubric_version=analysis.matching_config.rubric_version,
         critical_deduction=deduction,
     )
-    # Keep the legacy 0–10 column readable by workers from the previous release.
-    # The database-generated score_stars column exposes the new 0–5 result.
-    analysis.score = result["score"] * 2
+    analysis.score = result["raw_score"]
     score_breakdown = {
         key: {
             **item,
@@ -231,14 +227,14 @@ def save_validated_analysis(analysis, payload: dict, *, quality_context=None):
     ])
     from dashboard.services import apply_discovery_score_threshold
 
-    apply_discovery_score_threshold(analysis.profile, analysis.vacancy, result["threshold_score"])
+    apply_discovery_score_threshold(analysis.profile, analysis.vacancy, result["score"])
     return analysis
 
 
 @transaction.atomic
 def save_provisional_analysis(analysis, quality_context):
     """Persist a neutral three-star result when the listing lacks job evidence."""
-    analysis.score = Decimal("6.0")
+    analysis.score = Decimal("3.0")
     analysis.score_breakdown = {}
     analysis.reasons = ["La publicación no contiene suficiente información laboral para evaluar el ajuste."]
     analysis.gaps = ["Revisa funciones y requisitos con la empresa antes de decidir."]
@@ -256,7 +252,7 @@ def save_provisional_analysis(analysis, quality_context):
     from dashboard.services import apply_discovery_score_threshold
     from dashboard.services import register_recommendation_event
 
-    apply_discovery_score_threshold(analysis.profile, analysis.vacancy, Decimal("6.0"))
+    apply_discovery_score_threshold(analysis.profile, analysis.vacancy, Decimal("3.0"))
     register_recommendation_event(analysis.profile, analysis.vacancy, source_analysis=analysis)
     return analysis
 

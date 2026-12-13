@@ -6,12 +6,18 @@ from django.db import migrations, models
 
 
 def to_stars(apps, schema_editor):
+    # PostgreSQL must finish FK checks before the next schema alteration.
+    if schema_editor.connection.vendor == "postgresql":
+        schema_editor.execute("SET CONSTRAINTS ALL IMMEDIATE")
     apps.get_model("profiles", "Profile").objects.using(schema_editor.connection.alias).update(
         min_score=models.F("min_score") * 0.5,
     )
 
 
 def to_legacy(apps, schema_editor):
+    # PostgreSQL must finish FK checks before the next schema alteration.
+    if schema_editor.connection.vendor == "postgresql":
+        schema_editor.execute("SET CONSTRAINTS ALL IMMEDIATE")
     apps.get_model("profiles", "Profile").objects.using(schema_editor.connection.alias).update(
         min_score=models.F("min_score") * 2,
     )

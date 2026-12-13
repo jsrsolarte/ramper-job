@@ -6,6 +6,9 @@ from django.db import migrations, models
 
 
 def to_stars(apps, schema_editor):
+    # PostgreSQL must finish FK checks before the next schema alteration.
+    if schema_editor.connection.vendor == "postgresql":
+        schema_editor.execute("SET CONSTRAINTS ALL IMMEDIATE")
     apps.get_model("matching", "ProfileVacancyDiscovery").objects.using(schema_editor.connection.alias).update(
         auto_discard_threshold=models.F("auto_discard_threshold") * 0.5,
     )
@@ -15,6 +18,9 @@ def to_stars(apps, schema_editor):
 
 
 def to_legacy(apps, schema_editor):
+    # PostgreSQL must finish FK checks before the next schema alteration.
+    if schema_editor.connection.vendor == "postgresql":
+        schema_editor.execute("SET CONSTRAINTS ALL IMMEDIATE")
     apps.get_model("matching", "ProfileVacancyDiscovery").objects.using(schema_editor.connection.alias).update(
         auto_discard_threshold=models.F("auto_discard_threshold") * 2,
     )

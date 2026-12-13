@@ -144,3 +144,41 @@ class StarScoreMigrationTests(__import__('django.test', fromlist=['TransactionTe
         finally:
             restore = MigrationExecutor(connection)
             restore.migrate(restore.loader.graph.leaf_nodes())
+
+    def test_stars_and_captured_minimum_round_trip_without_reprocessing(self):
+        from django.db import connection
+        from django.db.migrations.executor import MigrationExecutor
+        from matching.models import ProfileVacancyDiscovery
+        from dashboard.models import VacancyAnalysisReport
+
+        executor = MigrationExecutor(connection)
+        latest = executor.loader.graph.leaf_nodes()
+        previous = [node for node in latest if node[0] not in {"profiles", "matching", "dashboard"}] + [
+            ("profiles", "0009_recommendation_tracking"),
+            ("matching", "0020_http_token_budget"),
+            ("dashboard", "0008_vacancyanalysisreportstatusevent"),
+        ]
+        user = get_user_model().objects.create(username="stars-round-trip")
+        profile = Profile.objects.create(owner=user, min_score=Decimal("3.5"))
+        revision = ProfileRevision.objects.create(profile=profile, version=1)
+        vacancy = Vacancy.objects.create(title="Synthetic", source="test", original_url="https://example.test/round-trip")
+        config = MatchingConfig.objects.create(version=1, analysis_prompt="a", organization_prompt="b")
+        analysis = VacancyAnalysis.objects.create(profile=profile, profile_revision=revision,
+            vacancy=vacancy, matching_config=config, score=Decimal("2.95"))
+        discovery = ProfileVacancyDiscovery.objects.create(profile=profile, vacancy=vacancy, auto_discard_threshold=3)
+        report = VacancyAnalysisReport.objects.create(profile=profile, analysis=analysis, reason="test",
+            score_snapshot=Decimal("2.95"), stars_snapshot=3)
+        try:
+            executor.migrate(previous)
+            apps = executor.loader.project_state(previous).apps
+            self.assertEqual(apps.get_model("profiles", "Profile").objects.get(pk=profile.pk).min_score, 7)
+            self.assertEqual(apps.get_model("matching", "VacancyAnalysis").objects.get(pk=analysis.pk).score, Decimal("5.9"))
+            self.assertEqual(apps.get_model("dashboard", "VacancyAnalysisReport").objects.get(pk=report.pk).score_snapshot, Decimal("5.9"))
+        finally:
+            MigrationExecutor(connection).migrate(latest)
+        for obj in (analysis, profile, discovery, report):
+            obj.refresh_from_db()
+        self.assertEqual((analysis.score, analysis.score_stars), (Decimal("2.95"), 3))
+        self.assertEqual((report.score_snapshot, report.stars_snapshot), (Decimal("2.95"), 3))
+        self.assertEqual((profile.min_score, discovery.auto_discard_threshold), (Decimal("3.5"), 3))
+        self.assertIsNone(discovery.auto_discard_evaluated_at)

@@ -151,25 +151,21 @@ def request_model_keywords(
 
 
 def request_model_profile_artifacts(
-    *, profile_text: str, search_phrases: list[str], locations: list[str], remote_ok: bool,
+    *, fragments: list[str], search_phrases: list[str], locations: list[str], remote_ok: bool,
     prompt: str, parameters: dict,
 ):
     """Extract source-grounded employment facts and search terms in one CV read."""
     return _request_model_json(
         prompt=prompt,
         input_data={
-            "cv": profile_text,
+            "fragments": dict(enumerate(fragments, 1)),
             "search_phrases": search_phrases,
             "locations": locations,
             "remote_ok": remote_ok,
             "response_format": {
                 "facts": [{
                     "category": "experience | skill | achievement | education | certification",
-                    "statement": "concise employment fact grounded in the CV",
-                    "source_excerpt": "verbatim excerpt copied from the CV",
-                    "normalized_terms": ["terms explicitly supported by the excerpt"],
-                    "period": "dates copied from the excerpt, or empty",
-                    "metrics": "scope or metrics copied from the excerpt, or empty",
+                    "source_id": "integer key of the fragment",
                 }],
                 "keywords": ["up to five additional CV-backed search terms"],
             },
@@ -188,25 +184,18 @@ def _profile_artifacts_json_schema():
                 "type": "string",
                 "enum": ["experience", "skill", "achievement", "education", "certification"],
             },
-            "statement": {"type": "string", "minLength": 1, "maxLength": 360},
-            "source_excerpt": {"type": "string", "minLength": 1, "maxLength": 600},
-            "normalized_terms": {
-                "type": "array", "maxItems": 20,
-                "items": {"type": "string", "minLength": 1, "maxLength": 100},
-            },
-            "period": {"type": "string", "maxLength": 100},
-            "metrics": {"type": "string", "maxLength": 160},
+            "source_id": {"type": "integer", "minimum": 1},
         },
-        "required": ["category", "statement", "source_excerpt", "normalized_terms", "period", "metrics"],
+        "required": ["category", "source_id"],
         "additionalProperties": False,
     }
     return {
-        "name": "profile_evidence_and_search_terms_v1",
+        "name": "profile_evidence_and_search_terms_v2",
         "strict": True,
         "schema": {
             "type": "object",
             "properties": {
-                "facts": {"type": "array", "maxItems": 80, "items": fact},
+                "facts": {"type": "array", "maxItems": 24, "items": fact},
                 "keywords": {
                     "type": "array", "maxItems": 5,
                     "items": {"type": "string", "minLength": 1, "maxLength": 100},
@@ -369,6 +358,8 @@ def _request_model_json(*, prompt: str, input_data: dict, temperature: float, js
         ],
         "temperature": temperature,
     }
+    if stage == "profile_evidence":
+        payload["reasoning"] = {"effort": "minimal"}
     if json_schema is not None:
         payload["response_format"] = {"type": "json_schema", "json_schema": json_schema}
     headers = {"Content-Type": "application/json"}
@@ -409,6 +400,7 @@ def _request_model_json(*, prompt: str, input_data: dict, temperature: float, js
     input_tokens = _positive_int_or_none(usage.get("prompt_tokens", usage.get("input_tokens")))
     output_tokens = _positive_int_or_none(usage.get("completion_tokens", usage.get("output_tokens")))
     _update_http_call(call_id, input_tokens=input_tokens, output_tokens=output_tokens,
+                      reasoning_tokens=_reasoning_tokens(usage),
                       finish_reason=_safe_finish_reason(choice.get("finish_reason")))
     if choice.get("finish_reason") == "length":
         _update_http_call(call_id, validation_outcome="format_error", error_category="omniroute.truncated")
@@ -477,6 +469,8 @@ def _repair_model_json(*, endpoint, model, headers, original, schema, input_toke
         "temperature": 0,
         "response_format": {"type": "json_schema", "json_schema": schema},
     }
+    if stage == "profile_evidence":
+        payload["reasoning"] = {"effort": "minimal"}
     try:
         try:
             response, call_id = _observed_post(endpoint, payload, headers, operation_id, stage, "repair")
@@ -489,13 +483,16 @@ def _repair_model_json(*, endpoint, model, headers, original, schema, input_toke
         body = response.json()
         _update_http_call(call_id, **_verified_provenance(response, body, model))
         choice = body["choices"][0]
-        content = choice["message"]["content"]
         usage = body.get("usage") if isinstance(body, dict) else None
         usage = usage if isinstance(usage, dict) else {}
         repair_input_tokens = _positive_int_or_none(usage.get("prompt_tokens", usage.get("input_tokens")))
         repair_output_tokens = _positive_int_or_none(usage.get("completion_tokens", usage.get("output_tokens")))
         _update_http_call(call_id, input_tokens=repair_input_tokens, output_tokens=repair_output_tokens,
+                          reasoning_tokens=_reasoning_tokens(usage),
                           finish_reason=_safe_finish_reason(choice.get("finish_reason")))
+        if choice.get("finish_reason") == "length":
+            raise ModelJSONParseError("omniroute.truncated")
+        content = choice["message"]["content"]
         if not isinstance(content, (str, dict)):
             raise ModelJSONParseError("omniroute.invalid_shape")
         repaired, _action = parse_model_json_object_with_action(content)
@@ -650,6 +647,7 @@ def _observed_post(endpoint, payload, headers, operation_id, stage, kind):
     fields = {
         "operation_id": operation_id, "stage": stage, "kind": kind,
         "requested_model": _safe_model_name(payload.get("model")),
+        "requested_output_tokens": payload.get("max_tokens"),
     }
     try:
         response = _post_completion(endpoint, payload, headers)
@@ -690,6 +688,11 @@ def _post_completion(endpoint, payload, headers):
     except requests.RequestException:
         logger.warning("omniroute_request_failed category=request_error")
         raise OmniRouteError("No fue posible completar la solicitud a OmniRoute.", category="omniroute.request") from None
+
+
+def _reasoning_tokens(usage):
+    details = usage.get("completion_tokens_details")
+    return _positive_int_or_none(details.get("reasoning_tokens")) if isinstance(details, dict) else None
 
 
 def _positive_int_or_none(value):

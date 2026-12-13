@@ -232,24 +232,7 @@ class ProfileEvidenceExtractionTests(TestCase):
     def _artifacts_response(self, source_excerpt):
         return ModelCallResult(
             content={
-                "facts": [
-                    {
-                        "category": "skill",
-                        "statement": "Automatizó informes con SQL.",
-                        "source_excerpt": source_excerpt,
-                        "normalized_terms": ["SQL", "informes"],
-                        "period": "2022",
-                        "metrics": "",
-                    },
-                    {
-                        "category": "experience",
-                        "statement": "Teléfono 3001234567.",
-                        "source_excerpt": "Celular: 3001234567",
-                        "normalized_terms": ["teléfono"],
-                        "period": "",
-                        "metrics": "",
-                    },
-                ],
+                "facts": [{"category": "experience", "source_id": 1}],
                 "keywords": ["Analista de inteligencia de negocio"],
             },
             input_tokens=200,
@@ -344,7 +327,7 @@ class ProfileEvidenceExtractionTests(TestCase):
                     "metrics": "",
                 }],
                 "keywords": [],
-            }, "Experiencia con SQL")
+            }, ["Experiencia con SQL"])
 
     @patch("matching.evidence.extract_revision_text", return_value="Experiencia: Automatizó informes con SQL. 2022.")
     @patch("matching.evidence.request_model_profile_artifacts")
@@ -370,14 +353,7 @@ class ProfileEvidenceExtractionTests(TestCase):
         extract_artifacts.side_effect = [
             self._artifacts_response("Experiencia: Automatizó informes con SQL. 2022."),
             ModelCallResult(content={
-                "facts": [{
-                    "category": "experience",
-                    "statement": "Preparó presupuestos con Excel.",
-                    "source_excerpt": "Experiencia: Preparó presupuestos con Excel. 2024.",
-                    "normalized_terms": ["presupuestos", "Excel"],
-                    "period": "2024",
-                    "metrics": "",
-                }],
+                "facts": [{"category": "experience", "source_id": 1}],
                 "keywords": ["Analista financiero"],
             }, input_tokens=180, output_tokens=45),
         ]
@@ -451,3 +427,33 @@ class ProfileEvidenceExtractionTests(TestCase):
         read_cv.assert_not_called()
         self.assertEqual(request_keywords.call_args.kwargs["profile_evidence"], evidence.facts)
         self.assertNotIn("profile_text", request_keywords.call_args.kwargs)
+
+    def test_invalid_fragment_references_are_rejected(self):
+        for index in (0, 2, -1, True, "1", None):
+            with self.subTest(index=index), self.assertRaises(InvalidSearchKeywordsError):
+                validate_profile_artifacts({
+                    "facts": [{"category": "skill", "source_id": index}], "keywords": [],
+                }, ["SQL"])
+
+    @patch("matching.evidence.extract_revision_text", return_value="SQL\nCertificación 2025")
+    @patch("matching.evidence.request_model_profile_artifacts")
+    def test_length_splits_once_and_rebuilds_literal_facts(self, request, read_cv):
+        request.side_effect = [
+            OmniRouteError("corte", category="omniroute.truncated", output_tokens=4096),
+            self._artifacts_response("SQL"), self._artifacts_response("Certificación 2025"),
+        ]
+        evidence, _ = ensure_profile_artifacts(self.revision, self.config)
+        self.assertEqual([(f["id"], f["source_excerpt"]) for f in evidence.facts],
+                         [("f1", "SQL"), ("f2", "Certificación 2025")])
+        self.assertEqual(evidence.output_tokens, 4196)
+
+    @patch("matching.evidence.extract_revision_text", return_value="SQL\nPython")
+    @patch("matching.evidence.request_model_profile_artifacts")
+    def test_gateway_errors_do_not_split_or_save(self, request, read_cv):
+        for category in ("omniroute.http_502", "omniroute.http_503", "omniroute.timeout"):
+            request.side_effect = OmniRouteError("error", category=category)
+            with self.assertRaises(OmniRouteError) as caught:
+                ensure_profile_artifacts(self.revision, self.config)
+            self.assertEqual(caught.exception.category, category)
+        self.assertEqual(request.call_count, 3)
+        self.assertFalse(ProfileEvidence.objects.filter(profile_revision=self.revision).exists())

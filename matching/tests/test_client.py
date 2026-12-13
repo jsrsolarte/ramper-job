@@ -163,7 +163,7 @@ class OmniRouteClientTests(SimpleTestCase):
         post.return_value = response
 
         result = request_model_profile_artifacts(
-            profile_text="CV sintético con experiencia en SQL",
+            fragments=["CV sintético con experiencia en SQL"],
             search_phrases=["Analista de datos"],
             locations=["Medellín"],
             remote_ok=False,
@@ -175,8 +175,9 @@ class OmniRouteClientTests(SimpleTestCase):
         self.assertEqual(result.input_tokens, 250)
         body = json.loads(post.call_args.kwargs["json"]["messages"][1]["content"])
         self.assertEqual(post.call_args.kwargs["json"]["max_tokens"], 4096)
-        self.assertEqual(body["cv"], "CV sintético con experiencia en SQL")
-        self.assertIn('"source_excerpt"', post.call_args.kwargs["json"]["messages"][1]["content"])
+        self.assertEqual(body["fragments"]["1"], "CV sintético con experiencia en SQL")
+        self.assertIn("source_id", body["response_format"]["facts"][0])
+        self.assertEqual(post.call_args.kwargs["json"]["reasoning"], {"effort": "minimal"})
 
     @override_settings(
         OMNIROUTE_BASE_URL="http://omniroute.internal/v1",

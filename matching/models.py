@@ -267,6 +267,8 @@ class AIHTTPCall(models.Model):
     operation_id = models.UUIDField(db_index=True)
     stage = models.CharField(max_length=32)
     kind = models.CharField(max_length=16)
+    requested_output_tokens = models.PositiveIntegerField(null=True, blank=True)
+    reasoning_tokens = models.PositiveIntegerField(null=True, blank=True)
     requested_model = models.CharField(max_length=128, blank=True)
     effective_model = models.CharField(max_length=128, blank=True)
     provider = models.CharField(max_length=128, blank=True)

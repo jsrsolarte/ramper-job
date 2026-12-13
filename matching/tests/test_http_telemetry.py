@@ -24,7 +24,7 @@ class HTTPCallTelemetryTests(TestCase):
         response = Mock()
         response.json.return_value = {'choices': [{'message': {'content': '{"keywords": ["SQL"]}'}}],
                                       'model': 'unverified-model',
-                                      'usage': {'prompt_tokens': 3, 'completion_tokens': 4}}
+                                      'usage': {'prompt_tokens': 3, 'completion_tokens': 4, 'completion_tokens_details': {'reasoning_tokens': 2}}}
         post.side_effect = [rejected, response]
         self.request_keywords()
         calls = list(AIHTTPCall.objects.order_by('pk'))
@@ -34,6 +34,7 @@ class HTTPCallTelemetryTests(TestCase):
         self.assertEqual(calls[1].validation_outcome, 'parsed')
         self.assertEqual(calls[1].effective_model, '')
         self.assertEqual((calls[1].input_tokens, calls[1].output_tokens), (3, 4))
+        self.assertEqual((calls[1].requested_output_tokens, calls[1].reasoning_tokens), (512, 2))
         self.assertNotIn('synthetic', str(list(AIHTTPCall.objects.values())))
 
     @patch('matching.client.requests.post', side_effect=Timeout())

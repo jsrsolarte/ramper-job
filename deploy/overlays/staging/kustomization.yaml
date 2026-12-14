@@ -21,6 +21,15 @@ patches:
       - op: replace
         path: /data/OMNIROUTE_BASE_URL
         value: http://omniroute.prod.svc.cluster.local:20128/v1
+      - op: add
+        path: /data/OMNIROUTE_PROFILE_EVIDENCE_MODELS
+        value: "groq/openai/gpt-oss-120b,auto"
+      - op: add
+        path: /data/OMNIROUTE_SCORING_MODELS
+        value: "groq/openai/gpt-oss-120b,auto"
+      - op: add
+        path: /data/OMNIROUTE_ORGANIZATION_MODELS
+        value: "groq/openai/gpt-oss-120b,auto"
   - target:
       kind: Deployment
       name: ramper-job-web

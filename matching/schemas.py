@@ -70,7 +70,7 @@ _NO_AUTHORITY = re.compile(
     r"no decide [^.]{1,60} ni coordina personas)\b", re.I,
 )
 _LEADS_TEAM = re.compile(
-    r"\b(?:liderar?|dirigir|dirige|supervisar?|coordinar?)\s+(?:a\s+)?(?:un\s+|el\s+|\d+\s+)?"
+    r"\b(?:liderar?|dirigir|dirige|supervisar?|coordinar?)\s+(?:a\s+)?(?:\w+\s+){0,3}"
     r"(?:equipo|personal|vendedores|asesores|ingenieros|centros)\b", re.I,
 )
 
@@ -87,6 +87,9 @@ def _explicit_subordination(phrases, duties):
         start = min(supervision.start(), authority.start())
         end = max(supervision.end(), authority.end())
         if end - start <= 240:
+            stop = text.find(".", end, start + 240)
+            if stop >= 0:
+                end = stop + 1
             return {"target": phrases[0], "duty": text[max(0, end - 240):end]}
     return None
 

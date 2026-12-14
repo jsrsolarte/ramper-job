@@ -122,7 +122,7 @@ class StarRubricSchemaTests(SimpleTestCase):
              "Registrar guías según guion fijo, sin autonomía, presupuesto ni personal. Reporta al jefe de turno.", 2.5),
             ("Desarrollador junior", "Líder de ingeniería",
              "Resolver incidencias siguiendo instrucciones y revisión de un tutor. No decide arquitectura ni coordina personas.", 2.5),
-            ("Asesor", "Jefatura comercial", "Liderar doce vendedores y definir cuotas regionales.", 5),
+            ("Asesor", "Jefatura comercial", "Liderar a doce vendedores y definir cuotas regionales.", 5),
             ("Asesor", "Jefatura comercial", "Gestionar cuentas en CRM.", 5),
         ]:
             with self.subTest(title=title, duty=duty):
@@ -131,5 +131,7 @@ class StarRubricSchemaTests(SimpleTestCase):
                 result = validate_analysis(data, search_phrases=[goal],
                                            vacancy_facts={"title": title, "responsibilities": duty})
                 self.assertEqual(result["score"], expected)
+                if duty.startswith("Liderar"):
+                    self.assertEqual(result["gaps"], [])
                 if duty == "Gestionar cuentas en CRM.":
                     self.assertIn("Confirma", result["gaps"][0])

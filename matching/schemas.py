@@ -5,6 +5,7 @@ from django.utils import timezone
 
 from .score_scale import rounded_star_score
 
+from .role_scope import LEADERSHIP as _LEADERSHIP_GOAL, individual_work, relevant_goals
 from .models import (
     PROMPT_VERSION,
     RUBRIC_CRITERIA,
@@ -50,10 +51,6 @@ def validate_search_keywords(payload: dict) -> list[str]:
 LEVEL_LIMIT = Decimal("2.5")
 # Conservative gate for the ceiling. Task lists and job titles alone do not
 # prove that a role excludes leadership or independent decision making.
-_LEADERSHIP_GOAL = re.compile(
-    r"\b(?:director(?:a)?|direcci[oó]n|geren(?:te|cia)|jef(?:e|a|atura)|coordin(?:ador(?:a)?|aci[oó]n)|"
-    r"l[ií]der(?:azgo)?|supervis(?:or(?:a)?|i[oó]n)|manager|head|lead)\b", re.I,
-)
 _SUBORDINATION = re.compile(
     r"\b(?:sin (?:personal|equipo a cargo|autonom[ií]a|mando|capacidad de decisi[oó]n)|"
     r"bajo (?:la )?(?:supervisi[oó]n directa|instrucciones)|siguiendo (?:las )?instrucciones|"
@@ -122,6 +119,17 @@ def _explicit_subordination(phrases, duties):
     return None
 
 
+def citation_targets(phrases, vacancy):
+    """Restrict generation to citations the local validator could accept."""
+    quality = vacancy.get("quality") or {}
+    if (quality.get("essential_content_sufficient") is False
+            or {"description", "responsibilities"}.intersection(quality.get("truncated_fields", []))
+            or _authority_confirmed(vacancy)
+            or not any(_SUBORDINATION.search(vacancy.get(k) or "") for k in ("responsibilities", "description"))):
+        return []
+    return [p for p in phrases if len(p) <= 240 and _LEADERSHIP_GOAL.search(p)]
+
+
 def _verified_level_gap(gap, alignment, phrases, vacancy):
     """Only a cited leadership preference and a cited duty can justify a ceiling."""
     if not isinstance(gap, dict) or set(gap) != {"target", "duty"}:
@@ -177,10 +185,13 @@ def _authority_confirmed(vacancy):
     return False
 
 
-def _score_limit(requirements, uncertain):
+def _score_limit(requirements, uncertain, individual):
     missing = [item for item in requirements if item["status"] == "sin_evidencia"]
     if any(item["status"] == "contradicho" for item in requirements):
         return Decimal("2.5"), "contradiction", "La evidencia contradice un requisito obligatorio."
+    if individual:
+        return (Decimal("3"), "individual",
+                "Buscas liderazgo en esta actividad. La ficha describe ejecución individual sin confirmar autoridad.")
     if len(missing) >= 2:
         return Decimal("3"), "multiple", "Falta acreditar dos o más requisitos obligatorios."
     if missing:
@@ -214,8 +225,10 @@ def validate_analysis(payload: dict, *, rubric_version: int = RUBRIC_VERSION, pr
     ]
     gaps = _string_list(payload.get("gaps"), "brechas")
     gap = None
-    uncertain = False
+    uncertain = individual = False
     if vacancy_facts is not None:
+        if prompt_version >= 14:
+            search_phrases = relevant_goals(search_phrases, vacancy_facts)
         alignment = score_breakdown["alignment"]
         gap = _verified_level_gap(payload.get("level_gap"), alignment, search_phrases, vacancy_facts)
         if gap and not payload["level_gap"]["target"]:
@@ -227,10 +240,12 @@ def validate_analysis(payload: dict, *, rubric_version: int = RUBRIC_VERSION, pr
             title = str(vacancy_facts.get("title") or "")
             duties = str(vacancy_facts.get("responsibilities") or vacancy_facts.get("description") or "")
             if prompt_version >= 13:
-                uncertain = alignment["score"] > 0 and not _authority_confirmed(vacancy_facts)
+                authority = _authority_confirmed(vacancy_facts)
+                uncertain = alignment["score"] > 0 and not authority
+                individual = prompt_version >= 14 and not authority and individual_work(vacancy_facts)
             else:
                 uncertain = not _LEADERSHIP_GOAL.search(title) and not _LEADS_TEAM.search(duties)
-            if uncertain:
+            if uncertain or individual:
                 gaps = ["Confirma el alcance de las decisiones y la responsabilidad sobre el equipo.", *gaps[:2]]
     raw_total = sum((item["score"] for item in score_breakdown.values()), Decimal("0.0"))
     # Retain precision for audit, but make every eligibility decision on visible stars.
@@ -242,7 +257,7 @@ def validate_analysis(payload: dict, *, rubric_version: int = RUBRIC_VERSION, pr
         level_limit = {**gap, "before": float(raw_score), "maximum": float(LEVEL_LIMIT)}
         raw_score = LEVEL_LIMIT
     score_limit = None
-    limit = _score_limit(critical_requirements, uncertain) if prompt_version >= 13 else None
+    limit = _score_limit(critical_requirements, uncertain, individual) if prompt_version >= 13 else None
     if limit and raw_score > limit[0]:
         maximum, code, explanation = limit
         score_limit = {"before": float(raw_score), "maximum": float(maximum),

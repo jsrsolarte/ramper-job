@@ -64,16 +64,28 @@ def request_model_analysis(
     criteria = RUBRIC_CRITERIA
     schema = _analysis_json_schema(rubric_version)
     if check_level:
+        from .role_scope import relevant_goals
+        from .schemas import citation_targets
+
+        search_phrases = relevant_goals(search_phrases, vacancy)
+        targets = citation_targets(search_phrases, vacancy)
+        citation = {"type": "string", "maxLength": 240}
         schema["name"] += "_level"
         schema["schema"]["properties"]["level_gap"] = {
             "type": "object", "additionalProperties": False,
             "properties": {
-                "target": {"type": "string", "maxLength": 240},
-                "duty": {"type": "string", "maxLength": 240},
+                "target": {**citation, "enum": ["", *dict.fromkeys(targets)]},
+                "duty": citation if targets else {**citation, "enum": [""]},
             },
             "required": ["target", "duty"],
         }
         schema["schema"]["required"].append("level_gap")
+        if not targets:
+            prompt += "\nNo hay cita admisible para level_gap. Devuelve target y duty vacíos. Evalúa alignment por separado."
+        # Keep full provenance in the saved quality context, not in the token budget.
+        if vacancy.get("quality"):
+            quality = {k: v for k, v in vacancy["quality"].items() if k not in ("fields", "content_hash")}
+            vacancy = {**vacancy, "quality": quality}
         title = str(vacancy.get("title") or "").strip().casefold()
         selected = next((phrase for phrase in search_phrases if phrase.strip().casefold() == title), None)
         if title and selected:
@@ -280,6 +292,7 @@ def _analysis_json_schema(rubric_version):
     precision = 0.05
     score_breakdown = {}
     for key, criterion in criteria.items():
+        statuses = [s for s in RUBRIC_STATUSES if s != "no_aplica" or key in ("education", "profile_criteria")]
         score_breakdown[key] = {
             "type": "object",
             "properties": {
@@ -287,7 +300,7 @@ def _analysis_json_schema(rubric_version):
                     "type": "number", "minimum": 0,
                     "maximum": criterion["max_score"], "multipleOf": precision,
                 },
-                "status": {"type": "string", "enum": list(RUBRIC_STATUSES)},
+                "status": {"type": "string", "enum": statuses},
                 "evidence": {"type": "string", "maxLength": 240},
             },
             "required": ["score", "status", "evidence"],
@@ -356,7 +369,11 @@ def _request_model_json(*, prompt: str, input_data: dict, temperature: float, js
         return _request_route(model=choose_route(stage), **request)
 
     request["require_facts"] = require_facts
-    primary = primary_route(stage)
+    input_bytes = 0
+    if stage == "scoring":
+        messages = _messages(prompt, input_data)
+        input_bytes = sum(len(message["content"].encode("utf-8")) for message in messages)
+    primary = primary_route(stage, input_bytes=input_bytes)
     if primary:
         try:
             return _validated_attempt(model=primary, kind="initial", **request)
@@ -411,6 +428,13 @@ def _validate_content(stage, content, data):
             raise InvalidAnalysisError("analysis.titles.invalid", "Clasificación de títulos inválida.")
 
 
+def _messages(prompt, input_data):
+    return [
+        {"role": "system", "content": "\n\n".join((prompt, JSON_OUTPUT_INSTRUCTION))},
+        {"role": "user", "content": json.dumps(input_data, ensure_ascii=False)},
+    ]
+
+
 def _request_route(*, model, prompt, input_data, temperature, json_schema, stage,
                    operation_id, kind="initial", bounded=False):
     base_url = settings.OMNIROUTE_BASE_URL.strip()
@@ -423,13 +447,7 @@ def _request_route(*, model, prompt, input_data, temperature, json_schema, stage
     payload = {
         "model": model,
         "max_tokens": output_token_limit,
-        "messages": [
-            {"role": "system", "content": "\n\n".join((prompt, JSON_OUTPUT_INSTRUCTION))},
-            {
-                "role": "user",
-                "content": json.dumps(input_data, ensure_ascii=False),
-            },
-        ],
+        "messages": _messages(prompt, input_data),
         "temperature": temperature,
     }
     if stage in {"profile_evidence", "scoring", "organization"}:

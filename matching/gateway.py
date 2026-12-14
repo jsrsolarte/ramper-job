@@ -192,7 +192,12 @@ def should_retry(exc, retries, limit):
     }
 
 
-def primary_route(stage):
+# Synthetic staging probes accepted 16,752 input bytes and rejected 30,207
+# with HTTP 413. This is a routing heuristic, not a provider token limit.
+GROQ_SCORE_INPUT_BYTES = 20 * 1024
+
+
+def primary_route(stage, *, input_bytes=0):
     """Rotate explicit routes across workers. Never probe providers to select one."""
     pool = settings.OMNIROUTE_PRIMARY_POOL
     backup = settings.OMNIROUTE_BACKUP_MODEL
@@ -203,6 +208,8 @@ def primary_route(stage):
                 for route in pool)):
         raise OmniRouteError("Se requieren rutas directas y un respaldo separado.", category="configuration")
     pool = tuple(model for model in pool if route_allowed(stage, model))
+    if stage == "scoring" and input_bytes > GROQ_SCORE_INPUT_BYTES:
+        pool = tuple(model for model in pool if model.lower() != "groq/openai/gpt-oss-120b")
     if not pool:
         return None
     if not settings.OMNIROUTE_GUARDS:

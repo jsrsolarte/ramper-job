@@ -74,3 +74,9 @@ Desde 1.9.1 la rotación descarta las rutas directas de Cloudflare para extraer 
 El prompt 11 evalúa cada destino laboral como una alternativa independiente. Una trayectoria superior no supone una brecha si la persona busca el puesto ofrecido. El título exacto activa un recordatorio de esa preferencia, manteniendo la evaluación de funciones, competencias, experiencia y credenciales.
 
 En 1.9.2 el prompt 12 recibe únicamente la meta coincidente si el título coincide exactamente al ignorar mayúsculas y espacios exteriores. El perfil original conserva todas sus metas. Para títulos sin señales de liderazgo, la validación del grupo de proveedores detecta expresiones de rechazo por jerarquía que contradicen esa meta. El respaldo vuelve a evaluar la vacante con el mismo límite de dos llamadas. Esta comprobación textual no concede puntos ni sustituye la rúbrica.
+
+### Límites de compatibilidad desde 1.10.0
+
+El prompt 13 conserva los pesos de la rúbrica 3. Después de las deducciones y antes del redondeo, el puntaje se acota por el máximo aplicable más bajo. Una contradicción obligatoria limita a 2,5 estrellas, dos o más requisitos obligatorios sin acreditar a 3 y uno sin acreditar a 3,5. Un deseable no cuenta. Si todas las metas requieren liderazgo y la ficha no acredita autoridad sobre decisiones o personas, el máximo es 4. Se mantiene el máximo de 2,5 por subordinación comprobada. Las fichas insuficientes siguen el flujo provisional.
+
+El desglose conserva la puntuación previa y el motivo cuando el límite reduce el resultado. La clasificación de requisitos depende del modelo y la detección de autoridad usa expresiones en español. No se recalifica el historial por mostrar el desglose.

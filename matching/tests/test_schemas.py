@@ -132,7 +132,8 @@ class AnalysisSchemaTests(TestCase):
             {"requirement": "Licencia B1", "status": "contradicho", "evidence": "CV indica que no tiene licencia"},
             {"requirement": "Turnos nocturnos", "status": "contradicho", "evidence": "Vacante exige turnos; perfil indica disponibilidad solo diurna"},
         ]}
-        self.assertEqual(validate_v3(deducted)["score"], Decimal("3.0"))
+        self.assertEqual(validate_v3(deducted)["score"], Decimal("2.5"))
+        self.assertEqual(validate_analysis(deducted, prompt_version=12)["score"], Decimal("3.0"))
         below_zero = {**valid, "score_breakdown": {
             "skills": {"score": 1, "status": "parcial", "evidence": "Experiencia básica"},
             "experience": {"score": 0, "status": "sin_evidencia", "evidence": ""},
@@ -172,7 +173,7 @@ class AnalysisSchemaTests(TestCase):
             "reasons": [], "gaps": [],
         })
 
-        self.assertEqual(result["score"], Decimal("5"))
+        self.assertEqual(result["score"], Decimal("3.5"))
         self.assertEqual(result["deductions"], [])
 
     def test_more_than_three_mandatory_requirements_are_preserved(self):

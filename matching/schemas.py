@@ -6,7 +6,7 @@ from django.utils import timezone
 from .score_scale import rounded_star_score
 
 from .models import (
-    CRITICAL_REQUIREMENT_DEDUCTION,
+    PROMPT_VERSION,
     RUBRIC_CRITERIA,
     RUBRIC_STATUSES,
     RUBRIC_VERSION,
@@ -152,7 +152,45 @@ def _verified_level_gap(gap, alignment, phrases, vacancy):
     return gap
 
 
-def validate_analysis(payload: dict, *, rubric_version: int = RUBRIC_VERSION,
+_OPTIONAL = re.compile(
+    r"\b(?:deseable[s]?|preferible[s]?|opcional(?:es)?|no (?:es )?(?:obligatori[oa]|indispensable)|"
+    r"se (?:valora|prefiere)|será un plus)\b", re.I,
+)
+_AUTHORITY = re.compile(
+    r"\b(?:(?:decid[ei]r?|aprueba|aprobar|defin[ei]r?|asigna[r]?|administrar?|gestionar?)\s+"
+    r"(?:\w+\s+){0,2}(?:presupuestos?|metas|cuotas|recursos|turnos)|"
+    r"(?:equipo|personal|colaboradores|empleados) a cargo|toma de decisiones estratégicas)\b", re.I,
+)
+
+
+def _authority_confirmed(vacancy):
+    for key in ("responsibilities", "description"):
+        text = vacancy.get(key)
+        if not isinstance(text, str):
+            continue
+        for clause in re.split(r"[.;!?\n]", text):
+            for pattern in (_LEADS_TEAM, _AUTHORITY):
+                for match in pattern.finditer(clause):
+                    prefix = clause[:match.start()]
+                    if not re.search(r"\b(?:no|sin|nunca|experiencia|requisito|debe haber)\b", prefix, re.I):
+                        return True
+    return False
+
+
+def _score_limit(requirements, uncertain):
+    missing = [item for item in requirements if item["status"] == "sin_evidencia"]
+    if any(item["status"] == "contradicho" for item in requirements):
+        return Decimal("2.5"), "contradiction", "La evidencia contradice un requisito obligatorio."
+    if len(missing) >= 2:
+        return Decimal("3"), "multiple", "Falta acreditar dos o más requisitos obligatorios."
+    if missing:
+        return Decimal("3.5"), "missing", "Falta acreditar un requisito obligatorio."
+    if uncertain:
+        return Decimal("4"), "scope", "Buscas liderazgo y la oferta no confirma autoridad sobre personas o decisiones."
+    return None
+
+
+def validate_analysis(payload: dict, *, rubric_version: int = RUBRIC_VERSION, prompt_version=PROMPT_VERSION,
                       critical_deduction=None, search_phrases=(), vacancy_facts=None) -> dict:
     if rubric_version != RUBRIC_VERSION:
         raise InvalidAnalysisError("analysis.rubric.version_unsupported", "La versión de rúbrica solicitada ya no está activa.")
@@ -164,6 +202,9 @@ def validate_analysis(payload: dict, *, rubric_version: int = RUBRIC_VERSION,
         raise InvalidAnalysisError("analysis.rubric.version", "La respuesta no corresponde a la versión de rúbrica solicitada.")
     score_breakdown = _validate_score_breakdown(payload.get("score_breakdown"), rubric_version=rubric_version)
     critical_requirements = _validate_critical_requirements(payload.get("critical_requirements"))
+    if prompt_version >= 13:
+        critical_requirements = [item for item in critical_requirements
+                                 if not _OPTIONAL.search(item["requirement"])]
     if critical_deduction is None:
         critical_deduction = "1.0"
     deduction_per_requirement = Decimal(str(critical_deduction))
@@ -173,6 +214,7 @@ def validate_analysis(payload: dict, *, rubric_version: int = RUBRIC_VERSION,
     ]
     gaps = _string_list(payload.get("gaps"), "brechas")
     gap = None
+    uncertain = False
     if vacancy_facts is not None:
         alignment = score_breakdown["alignment"]
         gap = _verified_level_gap(payload.get("level_gap"), alignment, search_phrases, vacancy_facts)
@@ -184,7 +226,11 @@ def validate_analysis(payload: dict, *, rubric_version: int = RUBRIC_VERSION,
             # A generic commercial title cannot establish authority on its own.
             title = str(vacancy_facts.get("title") or "")
             duties = str(vacancy_facts.get("responsibilities") or vacancy_facts.get("description") or "")
-            if not _LEADERSHIP_GOAL.search(title) and not _LEADS_TEAM.search(duties):
+            if prompt_version >= 13:
+                uncertain = alignment["score"] > 0 and not _authority_confirmed(vacancy_facts)
+            else:
+                uncertain = not _LEADERSHIP_GOAL.search(title) and not _LEADS_TEAM.search(duties)
+            if uncertain:
                 gaps = ["Confirma el alcance de las decisiones y la responsabilidad sobre el equipo.", *gaps[:2]]
     raw_total = sum((item["score"] for item in score_breakdown.values()), Decimal("0.0"))
     # Retain precision for audit, but make every eligibility decision on visible stars.
@@ -195,11 +241,19 @@ def validate_analysis(payload: dict, *, rubric_version: int = RUBRIC_VERSION,
     if gap and raw_score > LEVEL_LIMIT:
         level_limit = {**gap, "before": float(raw_score), "maximum": float(LEVEL_LIMIT)}
         raw_score = LEVEL_LIMIT
+    score_limit = None
+    limit = _score_limit(critical_requirements, uncertain) if prompt_version >= 13 else None
+    if limit and raw_score > limit[0]:
+        maximum, code, explanation = limit
+        score_limit = {"before": float(raw_score), "maximum": float(maximum),
+                       "code": code, "explanation": explanation}
+        raw_score = maximum
     total = rounded_star_score(raw_score)
     return {
         "score": total,
         "raw_score": raw_score,
         "level_limit": level_limit,
+        "score_limit": score_limit,
         "score_breakdown": score_breakdown,
         "critical_requirements": critical_requirements,
         "deductions": deductions,
@@ -317,6 +371,7 @@ def save_validated_analysis(analysis, payload: dict, *, quality_context=None, va
     result = validate_analysis(
         payload,
         rubric_version=analysis.matching_config.rubric_version,
+        prompt_version=analysis.matching_config.prompt_version,
         critical_deduction=deduction,
         search_phrases=analysis.profile_revision.search_phrases,
         vacancy_facts=vacancy_facts if analysis.matching_config.prompt_version >= 9 else None,
@@ -333,6 +388,7 @@ def save_validated_analysis(analysis, payload: dict, *, quality_context=None, va
     analysis.score_breakdown = {
         **score_breakdown,
         **({"level_limit": result["level_limit"]} if result["level_limit"] else {}),
+        **({"score_limit": result["score_limit"]} if result["score_limit"] else {}),
         "critical_requirements": result["critical_requirements"],
         "deductions": [
             {**item, "points": float(item["points"])} for item in result["deductions"]

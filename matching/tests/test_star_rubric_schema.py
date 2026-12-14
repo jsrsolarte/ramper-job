@@ -22,13 +22,16 @@ class StarRubricSchemaTests(SimpleTestCase):
         data = self.payload()
         self.assertEqual(validate_analysis(data, rubric_version=3, critical_deduction='1')['score'], Decimal('5'))
         data['critical_requirements'] = [{'requirement': 'Licencia', 'status': 'contradicho', 'evidence': 'No cuenta con ella'}]
-        self.assertEqual(validate_analysis(data, rubric_version=3, critical_deduction='1')['score'], Decimal('4'))
+        self.assertEqual(validate_analysis(data, rubric_version=3, critical_deduction='1')['score'], Decimal('2.5'))
 
     def test_sum_and_deductions_round_only_after_all_criteria(self):
         data = self.payload()
         data['score_breakdown']['skills'] = {'score': 1.25, 'status': 'parcial', 'evidence': 'Parcial'}
         data['critical_requirements'] = [{'requirement': 'Licencia', 'status': 'contradicho', 'evidence': 'No cuenta con ella'}]
-        self.assertEqual(validate_analysis(data, rubric_version=3, critical_deduction='1')['score'], Decimal('3.5'))
+        result = validate_analysis(data, rubric_version=3, critical_deduction='1')
+        self.assertEqual(result["score_limit"]["before"], 3.25)
+        self.assertEqual(result["score"], Decimal("2.5"))
+        self.assertEqual(validate_analysis(data, prompt_version=12)["score"], Decimal("3.5"))
 
     def test_precision_is_retained_but_eligibility_uses_visible_stars(self):
         data = self.payload()
@@ -112,7 +115,7 @@ class StarRubricSchemaTests(SimpleTestCase):
             result = validate_analysis(data, search_phrases=alternatives,
                                        vacancy_facts={**vacancy, "description": text})
             self.assertIsNone(result["level_limit"])
-            self.assertEqual(result["score"], 5)
+            self.assertEqual(result["score"], 5 if len(alternatives) > 2 or text.startswith("Dirigir") else 4)
 
     def test_title_does_not_override_duties_or_create_a_gap_on_its_own(self):
         for title, goal, duty, expected in [
@@ -123,7 +126,7 @@ class StarRubricSchemaTests(SimpleTestCase):
             ("Desarrollador junior", "Líder de ingeniería",
              "Resolver incidencias siguiendo instrucciones y revisión de un tutor. No decide arquitectura ni coordina personas.", 2.5),
             ("Asesor", "Jefatura comercial", "Liderar a doce vendedores y definir cuotas regionales.", 5),
-            ("Asesor", "Jefatura comercial", "Gestionar cuentas en CRM.", 5),
+            ("Asesor", "Jefatura comercial", "Gestionar cuentas en CRM.", 4),
         ]:
             with self.subTest(title=title, duty=duty):
                 data = self.payload()
@@ -148,3 +151,50 @@ class StarRubricSchemaTests(SimpleTestCase):
         item.update(evidence="Las funciones se limitan a vender licencias, sin desarrollo.")
         data["gaps"] = ["La oferta es de ventas."]
         validate_explicit_target(validate_analysis(data), [target], {"title": target})
+
+    def test_caps_do_not_stack_or_promote_lower_scores(self):
+        data = self.payload()
+        data["level_gap"] = {"target": "", "duty": ""}
+        context = dict(search_phrases=["Gerencia comercial"], vacancy_facts={"title": "Ejecutivo"})
+        missing = dict(requirement="Licencia", status="sin_evidencia")
+        other = dict(requirement="Cinco años en el sector", status="sin_evidencia")
+        conflict = dict(requirement="Turnos", status="contradicho", evidence="Solo disponibilidad diurna")
+        for items, expected, code in [
+            ([], 4, "scope"), ([missing], 3.5, "missing"),
+            ([missing, dict(missing, requirement=" LICENCIA ")], 3.5, "missing"),
+            ([missing, other], 3, "multiple"), ([missing, other, conflict], 2.5, "contradiction"),
+        ]:
+            data["critical_requirements"] = items
+            result = validate_analysis(data, **context)
+            self.assertEqual(result["score"], expected)
+            self.assertEqual(result["score_limit"]["code"], code)
+            self.assertEqual(len(result["deductions"]), int(conflict in items))
+        data["score_breakdown"]["skills"].update(score=0, status="sin_evidencia")
+        result = validate_analysis(data, **context)
+        self.assertEqual(result["score"], 2)
+        self.assertIsNone(result["score_limit"])
+
+    def test_optional_requirements_never_limit_or_deduct(self):
+        data = self.payload()
+        data["critical_requirements"] = [
+            dict(requirement="SAP deseable", status="sin_evidencia"),
+            dict(requirement="Licencia opcional", status="contradicho", evidence="Sin licencia"),
+        ]
+        result = validate_analysis(data)
+        self.assertEqual(result["score"], 5)
+        self.assertFalse(result["deductions"])
+        self.assertIsNone(result["score_limit"])
+
+    def test_leadership_requires_duties_beyond_title_and_experience(self):
+        data = self.payload()
+        data["level_gap"] = {"target": "", "duty": ""}
+        for text, expected in [
+            ("Gestionar clientes.", 4), ("No dirige equipo.", 4),
+            ("Experiencia en dirigir equipos.", 4),
+            ("Decide el presupuesto regional y aprueba las metas.", 5),
+            ("Liderar a doce vendedores.", 5),
+        ]:
+            facts = {"title": "Coordinador comercial", "responsibilities": text}
+            result = validate_analysis(data, vacancy_facts=facts, search_phrases=["Coordinador comercial"])
+            self.assertEqual(result["score"], expected)
+            self.assertEqual(bool(result["gaps"]), expected == 4)

@@ -46,6 +46,18 @@ class DashboardPrivacyTests(TestCase):
             gaps=["Revisar disponibilidad"],
         )
 
+    def test_dashboard_explains_applied_score_limit(self):
+        self.best.score_breakdown["score_limit"] = {
+            "maximum": 3.5, "before": 4.5, "code": "missing",
+            "explanation": "Falta acreditar un requisito obligatorio.",
+        }
+        self.best.score = Decimal("3.5")
+        self.best.save(update_fields=["score", "score_breakdown"])
+        self.client.force_login(self.first)
+        response = self.client.get(reverse("dashboard:home"))
+        self.assertContains(response, "Falta acreditar un requisito obligatorio.")
+        self.assertContains(response, "Antes del límite")
+
     def test_tab_counts_follow_current_states_independently_of_profile_threshold_and_list_filter(self):
         self.first_profile.min_score = 4
         self.first_profile.save(update_fields=['min_score'])

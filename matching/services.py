@@ -74,6 +74,18 @@ ROLE_SCOPE_INSTRUCTION = (
     "subordinada. En cualquier otro caso devuelve ambas cadenas vacías."
 )
 
+LIMITS_INSTRUCTION = (
+    "En critical_requirements incluye solo condiciones obligatorias explícitas. Separa los mínimos "
+    "independientes de experiencia y certificación. No repitas condiciones ni incluyas deseables. "
+    "Una alternativa aceptada basta. Si se exige experiencia en un sector concreto y no consta allí, "
+    "usa sin_evidencia en ese requisito y no des crédito de experiencia por otro sector. Conserva "
+    "habilidades transferibles y reconoce años previos en la misma actividad. No sustituyas una "
+    "certificación obligatoria por un título distinto. Si solo se busca liderazgo, exige funciones "
+    "de mando o decisiones explícitas en la oferta para alineación plena. Un título no basta. "
+    "Si el alcance es incierto y el trabajo afín, usa alineación parcial y level_gap vacío. "
+    "No ajustes los criterios para aplicar máximos globales. Los calcula la aplicación."
+)
+
 EXPLICIT_TARGET_INSTRUCTION = (
     "Las frases de búsqueda son alternativas independientes y sin prioridad por orden. "
     "Evalúa alignment contra la alternativa que mejor encaja, no contra el rango del último empleo. "
@@ -158,6 +170,7 @@ def get_active_matching_config():
             ROLE_SCOPE_INSTRUCTION,
             LEVEL_CERTAINTY_INSTRUCTION,
             EXPLICIT_TARGET_INSTRUCTION,
+            LIMITS_INSTRUCTION,
         ),
         organization_prompt=_versioned_prompt(
             config.organization_prompt if config else DEFAULT_ORGANIZATION_PROMPT,

@@ -6,6 +6,7 @@ from django.test import TestCase
 from django.utils import timezone
 
 from operations.models import (
+    AutomaticSearchSchedule,
     OperationalRun,
     RefreshBatch,
     RefreshBatchProfile,
@@ -69,6 +70,7 @@ class RefreshWorkReconciliationTests(TestCase):
 
     @patch("jobs.resumable.process_refresh_work_item.delay")
     def test_stale_unit_without_live_lease_is_requeued_idempotently(self, dispatch):
+        AutomaticSearchSchedule.objects.create(pk=1, enabled=False)
         item, source_run, profile_run, batch_profile = self.make_running_item()
 
         result = reconcile_refresh_work.run()
@@ -95,6 +97,7 @@ class RefreshWorkReconciliationTests(TestCase):
 
     @patch("jobs.resumable.release_refresh_lease")
     def test_exhausted_stale_unit_closes_runs_and_releases_profile_lease(self, release_lease):
+        AutomaticSearchSchedule.objects.create(pk=1, enabled=False)
         item, source_run, profile_run, batch_profile = self.make_running_item(attempts=3)
 
         result = reconcile_refresh_work.run()

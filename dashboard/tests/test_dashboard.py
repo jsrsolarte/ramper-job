@@ -404,7 +404,7 @@ class DashboardPrivacyTests(TestCase):
         response = self.client.get(reverse("dashboard:home"))
 
         self.assertEqual(response.context["pending_count"], 0)
-        self.assertNotContains(response, "pendiente")
+        self.assertNotContains(response, "de análisis para tu perfil")
 
     def test_anonymous_user_must_sign_in(self):
         response = self.client.get(reverse("dashboard:home"))

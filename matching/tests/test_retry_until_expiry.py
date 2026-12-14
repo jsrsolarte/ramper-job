@@ -26,6 +26,18 @@ class RetryUntilExpiryTests(TestCase):
         self.config = MatchingConfig.objects.create(version=1, rubric_version=RUBRIC_VERSION, prompt_version=PROMPT_VERSION, analysis_prompt='a', organization_prompt='b')
         self.analysis = create_analysis(self.profile, self.vacancy, self.config)
 
+    @patch('matching.recovery.extraction_paused', return_value=True)
+    @patch('matching.recovery._dispatch_analysis')
+    def test_paused_evidence_blocks_dispatch_without_spending_recovery(self, dispatch, paused):
+        self.analysis.last_enqueued_at = timezone.now() - timedelta(hours=2)
+        self.analysis.save()
+        with self.captureOnCommitCallbacks(execute=True):
+            reconcile_pending_analyses()
+        paused.assert_called_once()
+        dispatch.assert_not_called()
+        self.analysis.refresh_from_db()
+        self.assertEqual(self.analysis.recovery_count, 0)
+
     @patch('matching.recovery._dispatch_analysis')
     def test_failed_analysis_retries_beyond_previous_limit(self, dispatch):
         self.analysis.status = VacancyAnalysis.Status.FAILED

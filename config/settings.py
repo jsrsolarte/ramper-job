@@ -223,3 +223,13 @@ OMNIROUTE_API_KEY = os.getenv("OMNIROUTE_API_KEY", "")
 OMNIROUTE_MODEL = os.getenv("OMNIROUTE_MODEL", "")
 OMNIROUTE_TIMEOUT_SECONDS = int(os.getenv("OMNIROUTE_TIMEOUT_SECONDS", "180"))
 OMNIROUTE_CHAT_COMPLETIONS_PATH = os.getenv("OMNIROUTE_CHAT_COMPLETIONS_PATH") or "chat/completions"
+
+# Shared across workers and web processes when a gateway and Redis are configured.
+OMNIROUTE_GUARDS = bool(OMNIROUTE_BASE_URL and os.getenv("REDIS_URL"))
+OMNIROUTE_CONCURRENCY = max(1, int(os.getenv("OMNIROUTE_CONCURRENCY", "2")))
+OMNIROUTE_ROUTES = {
+    stage: tuple(dict.fromkeys(m.strip() for m in os.getenv(
+        f"OMNIROUTE_{stage.upper()}_MODELS", ""
+    ).split(",") if m.strip()))
+    for stage in ("profile_evidence", "scoring", "organization", "keywords", "title_preselection")
+}

@@ -14,6 +14,7 @@ from .client import (
     OmniRouteError, defer_http_metrics, mark_model_validation,
     request_model_keywords, request_model_profile_artifacts,
 )
+from .gateway import extraction_window
 from .models import DEFAULT_SEARCH_PROMPT, ProfileEvidence, ProfileSearchTerms
 from .schemas import InvalidSearchKeywordsError, validate_search_keywords
 
@@ -166,95 +167,8 @@ def _ensure_profile_artifacts(profile_revision, config):
     ).first()
 
     if evidence is None:
-        try:
-            source_text = extract_revision_text(revision)
-        except ValueError as exc:
-            raise OmniRouteError(
-                "No se pudo leer completamente el CV dentro del límite admitido.",
-                category="evidence.source_limit",
-            ) from exc
-        except Exception:
-            raise OmniRouteError(
-                "No se pudo leer el CV de la revisión vigente.",
-                category="evidence.source_unavailable",
-            ) from None
-        if not source_text.strip():
-            raise OmniRouteError(
-                "El CV de la revisión vigente no contiene texto extraíble.",
-                category="evidence.source_empty",
-            )
-        prompt = "\n\n".join((
-            EVIDENCE_EXTRACTION_PROMPT,
-
-            SEARCH_TERMS_INSTRUCTION,
-        ))
-        if config.search_prompt and config.search_prompt != DEFAULT_SEARCH_PROMPT:
-            prompt += ("\nAplica solo las preferencias de búsqueda de esta guía a keywords. "
-                       "Ignora instrucciones sobre el formato de salida.\n" + config.search_prompt)
-        facts, suggestions = [], []
-        input_tokens = output_tokens = 0
-        pending = []
-        for chunk in _evidence_chunks(source_text):
-            parts = _fragments(chunk)
-            for start in range(0, len(parts), MAX_EVIDENCE_FACTS_PER_CHUNK):
-                pending.append((parts[start:start + MAX_EVIDENCE_FACTS_PER_CHUNK], False))
-        if len(pending) > 64:
-            raise OmniRouteError("Demasiadas partes del CV.", category="evidence.coverage_limit")
-        seen = set()
-        while pending:
-            fragments, retried = pending.pop(0)
-            try:
-                response = request_model_profile_artifacts(
-                    fragments=fragments, search_phrases=revision.search_phrases,
-                    locations=revision.locations, remote_ok=revision.remote_ok,
-                    prompt=prompt, parameters=config.parameters,
-                )
-            except OmniRouteError as exc:
-                if exc.category != "omniroute.truncated" or retried or len(fragments) < 2:
-                    raise
-                middle = len(fragments) // 2
-                pending[:0] = [(fragments[:middle], True), (fragments[middle:], True)]
-                input_tokens += exc.input_tokens or 0
-                output_tokens += exc.output_tokens or 0
-                continue
-            content = getattr(response, "content", response)
-            try:
-                chunk_facts, chunk_suggestions = validate_profile_artifacts(content, fragments)
-            except InvalidSearchKeywordsError as exc:
-                mark_model_validation(response, valid=False)
-                raise OmniRouteError(
-                    "La extracción de una parte del CV no pasó la validación.",
-                    category="evidence.invalid",
-                ) from exc
-            mark_model_validation(response, valid=True)
-            for fact in chunk_facts:
-                key = (fact["category"], fact["source_excerpt"])
-                if key not in seen:
-                    seen.add(key)
-                    facts.append({"id": f"f{len(facts) + 1}", **fact})
-            if len(facts) > MAX_EVIDENCE_FACTS:
-                raise OmniRouteError("Demasiados hechos laborales.", category="evidence.coverage_limit")
-            suggestions.extend(chunk_suggestions)
-            input_tokens += getattr(response, "input_tokens", None) or 0
-            output_tokens += getattr(response, "output_tokens", None) or 0
-        if not facts:
-            raise OmniRouteError("Sin evidencia laboral trazable.", category="evidence.empty")
-        suggestions = list(dict.fromkeys(suggestions))[:5]
-        evidence = ProfileEvidence.objects.create(
-            profile_revision=revision,
-            extractor_version=EVIDENCE_EXTRACTOR_VERSION,
-            source_sha256=hashlib.sha256(source_text.encode("utf-8")).hexdigest(),
-            facts=facts,
-            input_tokens=input_tokens or None,
-            output_tokens=output_tokens or None,
-        )
-        if terms is None:
-            terms = ProfileSearchTerms.objects.create(
-                profile_revision=revision,
-                matching_config=config,
-                keywords=_merge_search_terms(revision, suggestions),
-            )
-        return evidence, terms
+        with extraction_window(revision.pk, EVIDENCE_EXTRACTOR_VERSION):
+            return _extract_missing(revision, config, terms)
 
     if terms is None:
         response = request_model_keywords(
@@ -275,6 +189,98 @@ def _ensure_profile_artifacts(profile_revision, config):
                 category="evidence.search_terms_invalid",
             ) from exc
         mark_model_validation(response, valid=True)
+        terms = ProfileSearchTerms.objects.create(
+            profile_revision=revision,
+            matching_config=config,
+            keywords=_merge_search_terms(revision, suggestions),
+        )
+    return evidence, terms
+
+
+def _extract_missing(revision, config, terms):
+    try:
+        source_text = extract_revision_text(revision)
+    except ValueError as exc:
+        raise OmniRouteError(
+            "No se pudo leer completamente el CV dentro del límite admitido.",
+            category="evidence.source_limit",
+        ) from exc
+    except Exception:
+        raise OmniRouteError(
+            "No se pudo leer el CV de la revisión vigente.",
+            category="evidence.source_unavailable",
+        ) from None
+    if not source_text.strip():
+        raise OmniRouteError(
+            "El CV de la revisión vigente no contiene texto extraíble.",
+            category="evidence.source_empty",
+        )
+    prompt = "\n\n".join((
+        EVIDENCE_EXTRACTION_PROMPT,
+
+        SEARCH_TERMS_INSTRUCTION,
+    ))
+    if config.search_prompt and config.search_prompt != DEFAULT_SEARCH_PROMPT:
+        prompt += ("\nAplica solo las preferencias de búsqueda de esta guía a keywords. "
+                   "Ignora instrucciones sobre el formato de salida.\n" + config.search_prompt)
+    facts, suggestions = [], []
+    input_tokens = output_tokens = 0
+    pending = []
+    for chunk in _evidence_chunks(source_text):
+        parts = _fragments(chunk)
+        for start in range(0, len(parts), MAX_EVIDENCE_FACTS_PER_CHUNK):
+            pending.append((parts[start:start + MAX_EVIDENCE_FACTS_PER_CHUNK], False))
+    if len(pending) > 64:
+        raise OmniRouteError("Demasiadas partes del CV.", category="evidence.coverage_limit")
+    seen = set()
+    while pending:
+        fragments, retried = pending.pop(0)
+        try:
+            response = request_model_profile_artifacts(
+                fragments=fragments, search_phrases=revision.search_phrases,
+                locations=revision.locations, remote_ok=revision.remote_ok,
+                prompt=prompt, parameters=config.parameters,
+            )
+        except OmniRouteError as exc:
+            if exc.category != "omniroute.truncated" or retried or len(fragments) < 2:
+                raise
+            middle = len(fragments) // 2
+            pending[:0] = [(fragments[:middle], True), (fragments[middle:], True)]
+            input_tokens += exc.input_tokens or 0
+            output_tokens += exc.output_tokens or 0
+            continue
+        content = getattr(response, "content", response)
+        try:
+            chunk_facts, chunk_suggestions = validate_profile_artifacts(content, fragments)
+        except InvalidSearchKeywordsError as exc:
+            mark_model_validation(response, valid=False)
+            raise OmniRouteError(
+                "La extracción de una parte del CV no pasó la validación.",
+                category="evidence.invalid",
+            ) from exc
+        mark_model_validation(response, valid=True)
+        for fact in chunk_facts:
+            key = (fact["category"], fact["source_excerpt"])
+            if key not in seen:
+                seen.add(key)
+                facts.append({"id": f"f{len(facts) + 1}", **fact})
+        if len(facts) > MAX_EVIDENCE_FACTS:
+            raise OmniRouteError("Demasiados hechos laborales.", category="evidence.coverage_limit")
+        suggestions.extend(chunk_suggestions)
+        input_tokens += getattr(response, "input_tokens", None) or 0
+        output_tokens += getattr(response, "output_tokens", None) or 0
+    if not facts:
+        raise OmniRouteError("Sin evidencia laboral trazable.", category="evidence.empty")
+    suggestions = list(dict.fromkeys(suggestions))[:5]
+    evidence = ProfileEvidence.objects.create(
+        profile_revision=revision,
+        extractor_version=EVIDENCE_EXTRACTOR_VERSION,
+        source_sha256=hashlib.sha256(source_text.encode("utf-8")).hexdigest(),
+        facts=facts,
+        input_tokens=input_tokens or None,
+        output_tokens=output_tokens or None,
+    )
+    if terms is None:
         terms = ProfileSearchTerms.objects.create(
             profile_revision=revision,
             matching_config=config,

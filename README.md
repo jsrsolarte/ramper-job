@@ -50,3 +50,13 @@ El cambio de rúbrica no convierte ni recalcula resultados históricos. En la ba
 ## Configuración de IA
 
 Configura `OMNIROUTE_BASE_URL`, `OMNIROUTE_API_KEY` y `OMNIROUTE_MODEL` en el entorno que ejecute Django y Celery. La aplicación usa el formato OpenAI-compatible `chat/completions` y no instala ni configura OmniRoute.
+
+### Protección de OmniRoute
+
+Con REDIS_URL y OMNIROUTE_BASE_URL definidos, web y workers comparten dos cupos de salida por Redis. OMNIROUTE_CONCURRENCY ajusta el límite. Usar un Redis independiente por entorno. Las reservas caducan después del timeout configurado más 60 segundos. Una caída de Redis aplaza las llamadas.
+
+OMNIROUTE_SCORING_MODELS, OMNIROUTE_ORGANIZATION_MODELS y OMNIROUTE_PROFILE_EVIDENCE_MODELS admiten listas ordenadas de rutas separadas por comas. También se admiten OMNIROUTE_KEYWORDS_MODELS y OMNIROUTE_TITLE_PRESELECTION_MODELS. Si la lista está vacía se usa OMNIROUTE_MODEL. Solo incluir proveedores autorizados para los datos de cada etapa. Una ruta en pausa se omite al iniciar la siguiente operación. La pausa de un alias como auto abarca todo el alias. El modelo subyacente de openrouter/free puede seguir sin identificarse.
+
+Las respuestas 429, 502, 503, 504, los fallos de conexión, los timeouts y los modelos incompatibles ponen la ruta en pausa. Se respeta Retry-After hasta 24 horas. Celery aplica espera creciente con variación aleatoria dentro de su presupuesto de reintentos. La recuperación periódica sigue comprobando la vigencia. Los errores de formato y los truncamientos se registran aparte. El esfuerzo mínimo de razonamiento es una solicitud al proveedor.
+
+Una extracción fallida aplaza nuevos intentos de la misma revisión y versión del extractor durante 5, 10, 20, 40 y luego 60 minutos, o más si la ruta lo exige. La pausa no afecta una revisión nueva. Redis conserva identificadores, contadores y tiempos sin texto del CV. La extracción posterior empieza desde el primer fragmento y solo publica evidencia completa.

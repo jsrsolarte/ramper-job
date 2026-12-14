@@ -7,6 +7,8 @@ from django.db import transaction
 from django.db.models import Exists, F, Q, OuterRef, Subquery
 from django.utils import timezone
 
+from matching.evidence import EVIDENCE_EXTRACTOR_VERSION
+from matching.gateway import extraction_paused
 from matching.models import ProfileVacancyDiscovery, VacancyAnalysis
 from matching.services import get_active_matching_config
 from operations.models import OperationalRun
@@ -150,6 +152,7 @@ def reconcile_pending_analyses(batch_size=None):
 
     recovered = 0
     exhausted = 0
+    paused = {}
     for candidate in candidates:
         if recovered + exhausted >= batch_size:
             break
@@ -187,6 +190,11 @@ def reconcile_pending_analyses(batch_size=None):
                 analysis.save(update_fields=("status", "processing_started_at", "error_message", "updated_at"))
                 terminalize = True
             else:
+                revision_id = analysis.profile_revision_id
+                if revision_id not in paused:
+                    paused[revision_id] = extraction_paused(revision_id, EVIDENCE_EXTRACTOR_VERSION)
+                if paused[revision_id]:
+                    continue
                 last_dispatch = analysis.last_enqueued_at or analysis.created_at
                 delay_seconds = min(3600, stale_seconds * (2 ** min(analysis.recovery_count, 12)))
                 if not lease_stale and last_dispatch > now - timedelta(seconds=delay_seconds):

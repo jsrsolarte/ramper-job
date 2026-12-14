@@ -11,6 +11,7 @@ from urllib.parse import urljoin
 import requests
 from django.conf import settings
 
+from .gateway import OmniRouteError, admission, choose_route, retry_after
 from .models import RUBRIC_CRITERIA, RUBRIC_STATUSES, RUBRIC_VERSION
 from .json_response import (
     ModelJSONParseError,
@@ -38,25 +39,6 @@ OUTPUT_TOKEN_LIMITS = {
     "title_preselection": 2048,
 }
 DEFAULT_OUTPUT_TOKEN_LIMIT = 2048
-
-
-class OmniRouteError(Exception):
-    """The configured model gateway could not return a usable response."""
-
-    def __init__(self, message, *, category="omniroute.error", repair_duration_ms=0,
-                 repair_input_tokens=None, repair_output_tokens=None, call_duration_ms=0,
-                 input_tokens=None, output_tokens=None, repair_attempted=False,
-                 format_action="direct"):
-        super().__init__(message)
-        self.category = category
-        self.repair_duration_ms = repair_duration_ms
-        self.repair_input_tokens = repair_input_tokens
-        self.repair_output_tokens = repair_output_tokens
-        self.call_duration_ms = call_duration_ms
-        self.input_tokens = input_tokens
-        self.output_tokens = output_tokens
-        self.repair_attempted = repair_attempted
-        self.format_action = format_action
 
 
 @dataclass(frozen=True)
@@ -353,7 +335,7 @@ def _organization_json_schema():
 
 def _request_model_json(*, prompt: str, input_data: dict, temperature: float, json_schema=None, stage="unknown"):
     base_url = settings.OMNIROUTE_BASE_URL.strip()
-    model = settings.OMNIROUTE_MODEL.strip()
+    model = choose_route(stage) if base_url else ""
     if not base_url or not model:
         logger.error("omniroute_request_failed category=configuration")
         raise OmniRouteError("Falta configurar OMNIROUTE_BASE_URL u OMNIROUTE_MODEL.", category="configuration")
@@ -372,7 +354,7 @@ def _request_model_json(*, prompt: str, input_data: dict, temperature: float, js
         ],
         "temperature": temperature,
     }
-    if stage == "profile_evidence":
+    if stage in {"profile_evidence", "scoring", "organization"}:
         payload["reasoning"] = {"effort": "minimal"}
     if json_schema is not None:
         payload["response_format"] = {"type": "json_schema", "json_schema": json_schema}
@@ -483,7 +465,7 @@ def _repair_model_json(*, endpoint, model, headers, original, schema, input_toke
         "temperature": 0,
         "response_format": {"type": "json_schema", "json_schema": schema},
     }
-    if stage == "profile_evidence":
+    if stage in {"profile_evidence", "scoring", "organization"}:
         payload["reasoning"] = {"effort": "minimal"}
     try:
         try:
@@ -657,6 +639,11 @@ def mark_model_validation(result, *, valid):
 
 
 def _observed_post(endpoint, payload, headers, operation_id, stage, kind):
+    with admission(payload["model"]):
+        return _record_post(endpoint, payload, headers, operation_id, stage, kind)
+
+
+def _record_post(endpoint, payload, headers, operation_id, stage, kind):
     started = perf_counter()
     fields = {
         "operation_id": operation_id, "stage": stage, "kind": kind,
@@ -695,7 +682,8 @@ def _post_completion(endpoint, payload, headers):
             if category == "omniroute.model_unsupported"
             else "OmniRoute rechazó la solicitud."
         )
-        raise OmniRouteError(message, category=category) from None
+        wait = retry_after(getattr(exc.response, "headers", {}).get("Retry-After"))
+        raise OmniRouteError(message, category=category, retry_after=wait) from None
     except requests.ConnectionError:
         logger.warning("omniroute_request_failed category=connection")
         raise OmniRouteError("No fue posible conectar con OmniRoute.", category="omniroute.connection") from None

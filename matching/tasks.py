@@ -11,6 +11,7 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
 from jobs.models import Vacancy
+from matching.gateway import retry_delay, should_retry
 from matching.client import OmniRouteError, mark_model_validation, request_model_analysis, request_model_organization
 from matching.models import AICallAttempt, AnalysisSourceQuery, PROMPT_VERSION, RUBRIC_VERSION, MatchingConfig, ProfileVacancyDiscovery, VacancyAnalysis, VacancyOrganization
 from matching.schemas import InvalidAnalysisError, save_provisional_analysis, save_validated_analysis, save_validated_organization
@@ -339,11 +340,12 @@ def analyze_vacancy_for_profile(self, analysis_id):
         )
         queue_organization(analysis)
     except OmniRouteError as exc:
+        will_retry = should_retry(exc, self.request.retries, self.max_retries)
         if "call_started" in locals():
             _record_ai_attempt(
                 analysis=analysis, stage=AICallAttempt.Stage.SCORING,
                 duration_ms=getattr(exc, "call_duration_ms", 0) or _elapsed_ms(call_started),
-                outcome=AICallAttempt.Outcome.RETRYING if self.request.retries < self.max_retries else AICallAttempt.Outcome.FAILED,
+                outcome=AICallAttempt.Outcome.RETRYING if will_retry else AICallAttempt.Outcome.FAILED,
                 error_category=exc.category,
                 input_tokens=getattr(exc, "input_tokens", None),
                 output_tokens=getattr(exc, "output_tokens", None),
@@ -351,10 +353,9 @@ def analyze_vacancy_for_profile(self, analysis_id):
             )
             _record_repair_attempt(
                 analysis=analysis, primary_stage=AICallAttempt.Stage.SCORING, error=exc,
-                outcome=AICallAttempt.Outcome.RETRYING if self.request.retries < self.max_retries else AICallAttempt.Outcome.FAILED,
+                outcome=AICallAttempt.Outcome.RETRYING if will_retry else AICallAttempt.Outcome.FAILED,
             )
-        release_analysis(analysis.pk, error_message=str(exc), update_dispatch=self.request.retries < self.max_retries)
-        will_retry = self.request.retries < self.max_retries
+        release_analysis(analysis.pk, error_message=str(exc), update_dispatch=will_retry)
         finish_run(
             run,
             status=OperationalRun.Status.RETRYING if will_retry else OperationalRun.Status.FAILED,
@@ -367,7 +368,7 @@ def analyze_vacancy_for_profile(self, analysis_id):
             will_retry,
         )
         if will_retry:
-            raise self.retry(exc=exc, countdown=60)
+            raise self.retry(exc=exc, countdown=retry_delay(exc, self.request.retries))
         raise
     except InvalidAnalysisError as exc:
         mark_model_validation(locals().get("model_result"), valid=False)
@@ -583,7 +584,7 @@ def organize_vacancy(self, organization_id):
             organization=organization, primary_stage=AICallAttempt.Stage.ORGANIZATION, result=result,
         )
     except OmniRouteError as exc:
-        will_retry = self.request.retries < self.max_retries
+        will_retry = should_retry(exc, self.request.retries, self.max_retries)
         _record_ai_attempt(
             organization=organization, stage=AICallAttempt.Stage.ORGANIZATION,
             duration_ms=getattr(exc, "call_duration_ms", 0) or _elapsed_ms(started),
@@ -604,7 +605,7 @@ def organize_vacancy(self, organization_id):
             organization.analyses.update(organization_status=VacancyAnalysis.OrganizationStatus.FAILED)
         organization.save(update_fields=["processing_started_at", "error_message", "status", "updated_at"])
         if will_retry:
-            raise self.retry(exc=exc, countdown=60)
+            raise self.retry(exc=exc, countdown=retry_delay(exc, self.request.retries))
         raise
     except (InvalidAnalysisError, ValueError) as exc:
         mark_model_validation(locals().get("result"), valid=False)

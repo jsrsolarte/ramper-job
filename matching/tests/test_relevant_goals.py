@@ -35,6 +35,10 @@ class RelevantGoalsTests(SimpleTestCase):
             with self.subTest(duty=duty):
                 self.assertEqual(self.evaluate("Auxiliar de transporte", duty)["score"], expected)
 
+    def test_generic_administrative_actions_do_not_imply_individual_work(self):
+        for text in ("Registrar datos en CRM.", "Entregar informes al comité.", "Distribuir recursos."):
+            self.assertEqual(self.evaluate("Asesor comercial", text, ["Jefe comercial", "Docente"])["score"], 4)
+
     def test_subordination_and_voluntary_move(self):
         title = "Auxiliar de transporte"
         text = self.duties + " Reporta al jefe de turno sin autonomía."

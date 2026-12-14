@@ -21,8 +21,10 @@ _INDIVIDUAL_TITLE = re.compile(
     r"operari[oa]|montacarguista|almacenista|ayudante|impulsador[ae]?)\b", re.I,
 )
 _EXECUTION = re.compile(
-    r"\b(?:entregar?|repartir|distribuir|transportar|cargar|descargar|registrar|despachar|"
-    r"empacar|operar|vender|atender|visitar|captar|preparar pedidos|realizar entregas)\b", re.I,
+    r"\b(?:(?:entregar?|repartir|distribuir|transportar|cargar|descargar|despachar) "
+    r"(?:(?:los|las) )?(?:pedidos|paquetes|mercancías?|mercancias?|encomiendas|productos|cajas)|"
+    r"registrar (?:guías|guias|pedidos|inventarios|compras|entregas)|empacar|operar montacargas|"
+    r"vender|preparar pedidos|realizar entregas)\b", re.I,
 )
 
 

@@ -2,9 +2,12 @@
 
 import hashlib
 import json
+import re
+
+from bs4 import BeautifulSoup
 
 
-EXTRACTOR_VERSION = 1
+EXTRACTOR_VERSION = 2
 FIELD_LIMITS = {
     "title": 400, "company": 300, "location": 500, "description": 6000,
     "salary": 200, "contract_type": 200, "requirements": 2500,
@@ -19,6 +22,26 @@ def _clean(value, limit=6000):
         return ""
     cleaned = " ".join(value.split()).strip()
     return cleaned[:limit]
+
+
+_TASK = re.compile(
+    r"\b(?:administrar|analizar|apoyar|atender|auditar|asesorar|coordinar|controlar|desarrollar|"
+    r"despachar|diseñar|dirigir|ejecutar|elaborar|entregar|gestionar|implementar|liderar|mantener|"
+    r"operar|planificar|programar|realizar|registrar|supervisar|transportar|validar|vender|verificar)"
+    r"(?=\s+(?:\w+\s+){0,2}\w{4,}\b)", re.I,
+)
+_REQUIREMENT = re.compile(
+    r"\b(?:\d+|un|dos|tres|cuatro|cinco)\s+(?:años?|mes(?:es)?)\s+de experiencia\b|"
+    r"\b(?:requiere|exige|indispensable|obligatorio|experiencia en|profesional en|t[eé]cnico en)\s+\w+", re.I,
+)
+_SECTION = re.compile(r"\b(?:funciones|responsabilidades|requisitos|experiencia requerida)\s*:", re.I)
+
+
+def _labor_description(text):
+    if len(text) < 80 or len(set(text.lower().split())) < 10:
+        return False
+    tasks = {match.group().casefold() for match in _TASK.finditer(text)}
+    return bool(_REQUIREMENT.search(text) or len(tasks) >= 2 or (tasks and _SECTION.search(text)))
 
 
 def build_vacancy_facts(vacancy):
@@ -62,6 +85,9 @@ def build_vacancy_facts(vacancy):
             }
         elif field not in fields:
             fields[field] = {"value": "", "source": "unknown", "quality": "missing"}
+    description = fields["description"]
+    if "<" in description["value"]:
+        description["value"] = _clean(BeautifulSoup(description["value"], "html.parser").get_text(" ", strip=True))
     facts = {key: item["value"] for key, item in fields.items() if item["value"]}
     # Preserve eligibility semantics when location and work mode conflict.
     listing_facts = raw.get("listing_facts") if isinstance(raw.get("listing_facts"), dict) else {}
@@ -69,7 +95,9 @@ def build_vacancy_facts(vacancy):
         fields["modality"]["quality"] = "conflict"
     duties = facts.get("responsibilities", "")
     requirements = facts.get("requirements", "")
-    enough_job_content = bool(duties or requirements) and len(duties) + len(requirements) >= 80
+    structured = len(duties) + len(requirements) >= 80
+    use_description = not structured and _labor_description(facts.get("description", ""))
+    enough_job_content = structured or use_description
     conflicts = [key for key in ("listing_salary", "listing_location", "listing_company") if details.get(key)]
     truncated_fields = [
         key for key in fields
@@ -80,6 +108,7 @@ def build_vacancy_facts(vacancy):
         "extractor_version": EXTRACTOR_VERSION,
         "detail_status": "confirmed" if detail_confirmed else "summary_only",
         "essential_content_sufficient": enough_job_content,
+        "essential_content_source": ("sections" if structured else description["source"] if use_description else None),
         "truncated_fields": truncated_fields,
         "conflicts": conflicts,
         "fields": {

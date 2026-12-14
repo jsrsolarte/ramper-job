@@ -74,6 +74,13 @@ ROLE_SCOPE_INSTRUCTION = (
     "subordinada. En cualquier otro caso devuelve ambas cadenas vacías."
 )
 
+RELEVANT_GOALS_INSTRUCTION = (
+    "Evalúa solo las metas pertinentes a las funciones. Una meta docente no implica aceptar reparto. "
+    "Si las metas pertinentes exigen mando, la ejecución individual no da alineación plena aunque "
+    "domine la tarea. Distingue autoridad incierta de subordinación demostrada. Usa la descripción "
+    "laboral si faltan secciones, sin convertir preferencias en requisitos obligatorios."
+)
+
 LIMITS_INSTRUCTION = (
     "En critical_requirements incluye solo condiciones obligatorias explícitas. Separa los mínimos "
     "independientes de experiencia y certificación. No repitas condiciones ni incluyas deseables. "
@@ -171,6 +178,7 @@ def get_active_matching_config():
             LEVEL_CERTAINTY_INSTRUCTION,
             EXPLICIT_TARGET_INSTRUCTION,
             LIMITS_INSTRUCTION,
+            RELEVANT_GOALS_INSTRUCTION,
         ),
         organization_prompt=_versioned_prompt(
             config.organization_prompt if config else DEFAULT_ORGANIZATION_PROMPT,

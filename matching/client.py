@@ -64,16 +64,28 @@ def request_model_analysis(
     criteria = RUBRIC_CRITERIA
     schema = _analysis_json_schema(rubric_version)
     if check_level:
+        from .role_scope import relevant_goals
+        from .schemas import citation_targets
+
+        search_phrases = relevant_goals(search_phrases, vacancy)
+        targets = citation_targets(search_phrases, vacancy)
+        citation = {"type": "string", "maxLength": 240}
         schema["name"] += "_level"
         schema["schema"]["properties"]["level_gap"] = {
             "type": "object", "additionalProperties": False,
             "properties": {
-                "target": {"type": "string", "maxLength": 240},
-                "duty": {"type": "string", "maxLength": 240},
+                "target": {**citation, "enum": ["", *dict.fromkeys(targets)]},
+                "duty": citation if targets else {**citation, "enum": [""]},
             },
             "required": ["target", "duty"],
         }
         schema["schema"]["required"].append("level_gap")
+        if not targets:
+            prompt += "\nNo hay cita admisible para level_gap. Devuelve target y duty vacíos. Evalúa alignment por separado."
+        # Keep full provenance in the saved quality context, not in the token budget.
+        if vacancy.get("quality"):
+            quality = {k: v for k, v in vacancy["quality"].items() if k not in ("fields", "content_hash")}
+            vacancy = {**vacancy, "quality": quality}
         title = str(vacancy.get("title") or "").strip().casefold()
         selected = next((phrase for phrase in search_phrases if phrase.strip().casefold() == title), None)
         if title and selected:

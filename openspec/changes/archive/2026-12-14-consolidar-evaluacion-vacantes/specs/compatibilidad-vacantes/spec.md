@@ -1,26 +1,91 @@
 ## MODIFIED Requirements
 
+### Requirement: Análisis por perfil mediante el servicio de IA
+El sistema SHALL solicitar mediante OmniRoute un desglose por perfil para calcular la compatibilidad por separado de la organización de la publicación. Para fichas suficientes SHALL reutilizar o encolar la organización si la nota visible alcanza el umbral guardado al descubrir la vacante.
+
+#### Scenario: Vacante analizada para un perfil
+- **WHEN** existe una vacante elegible con ficha suficiente y un perfil con CV y preferencias vigentes
+- **THEN** el sistema calcula primero el puntaje de compatibilidad y conserva el resultado aunque la organización siga pendiente
+
+#### Scenario: Puntaje alcanza el mínimo del perfil
+- **WHEN** el puntaje guardado es igual o superior al umbral del descubrimiento
+- **THEN** el sistema reutiliza o encola la organización de la publicación sin retrasar la disponibilidad del puntaje
+
+#### Scenario: Puntaje queda bajo el mínimo del perfil
+- **WHEN** el puntaje guardado es inferior al umbral del descubrimiento
+- **THEN** el sistema conserva el puntaje y sus razones sin solicitar todavía la organización de la publicación
+
+#### Scenario: El mínimo del perfil disminuye
+- **WHEN** una persona reduce su mínimo después del descubrimiento
+- **THEN** el nuevo mínimo por sí solo no sustituye el umbral registrado para esa vacante
+
+#### Scenario: Servicio de IA no disponible
+- **WHEN** OmniRoute o el modelo configurado no devuelve un análisis utilizable
+- **THEN** el sistema conserva el análisis pendiente y lo vuelve a encolar con espera creciente limitada hasta el vencimiento configurado
+
+#### Scenario: Organización falla después de puntuar
+- **WHEN** OmniRoute o el modelo configurado no devuelve una organización utilizable
+- **THEN** el sistema conserva el puntaje y deja pendiente para reintento solo la etapa de organización
+
+#### Scenario: Cambia la configuración activa antes de reintentar una organización fallida
+- **WHEN** una organización falló con una configuración que ya no está activa
+- **THEN** el reintento automático no vuelve a invocar el prompt reemplazado y conserva el registro histórico del fallo
+
+#### Scenario: Vence el plazo de análisis
+- **WHEN** el análisis no puede completarse dentro de los días configurados desde el primer hallazgo para el perfil
+- **THEN** el sistema deja de reencolarlo y descarta la vacante para ese perfil sin borrar la publicación compartida
+
+### Requirement: Resultado explicable de compatibilidad
+El sistema SHALL conservar para cada evaluación con rúbrica una nota de 0 a 5 estrellas antes del redondeo y su valor visible en pasos de media estrella, el desglose y evidencia de la rúbrica, razones de coincidencia, requisitos críticos y deducciones aplicadas.
+
+#### Scenario: Análisis completo
+- **WHEN** el modelo devuelve un desglose válido para todos los criterios
+- **THEN** el resultado incluye el puntaje calculado por el sistema, el desglose por criterios, razones y requisitos no coincidentes o no evidenciados aunque la organización siga pendiente o se haya omitido por el mínimo
+
+### Requirement: Solicitar evidencia principal en la explicación del puntaje
+El sistema SHALL solicitar al modelo solo las evidencias y razones principales necesarias para sustentar cada criterio, el puntaje y las deducciones, evitando explicaciones secundarias o repetidas y respetando el máximo de 240 caracteres de evidencia por criterio.
+
+#### Scenario: Evidencia breve sustenta un criterio
+- **WHEN** una evidencia concreta basta para explicar el resultado de un criterio
+- **THEN** la respuesta conserva esa evidencia de forma directa sin agregar contexto redundante ni una narración extensa
+
+#### Scenario: Un criterio requiere varios elementos de evidencia
+- **WHEN** más de un elemento es necesario para justificar el puntaje o una deducción
+- **THEN** la respuesta conserva los elementos decisivos dentro del límite y omite detalles que no cambian la justificación
+
+#### Scenario: No hay evidencia suficiente
+- **WHEN** el CV no permite confirmar o contradecir un requisito
+- **THEN** la respuesta conserva el estado de falta de evidencia sin inventar detalles para completar la explicación
+
+#### Scenario: Se verifica el consumo de salida
+- **WHEN** se compara la nueva instrucción con la versión anterior en una muestra representativa de análisis
+- **THEN** se comparan el consumo de salida, la validez y la cobertura de la evidencia necesaria para puntuar
+
+### Requirement: Usar solo la rúbrica vigente en análisis nuevos
+El sistema SHALL usar exclusivamente la rúbrica vigente de cinco estrellas para todo análisis nuevo y SHALL conservar los resultados anteriores solo como historial, sin recalcularlos ni modificarlos.
+
+#### Scenario: Se crea un análisis nuevo
+- **WHEN** el sistema solicita una evaluación de compatibilidad
+- **THEN** solicita criterios de la rúbrica vigente en pasos de 0,05 estrellas y rechaza respuestas identificadas con otra versión
+
+#### Scenario: Se consulta un análisis histórico
+- **WHEN** la persona consulta un análisis creado con una versión anterior de la rúbrica
+- **THEN** el sistema presenta los valores y el desglose almacenados sin reevaluarlos ni usar esa versión para análisis nuevos
+
+### Requirement: Solicitar salida estructurada compatible
+El sistema SHALL solicitar el esquema JSON de la etapa cuando la ruta configurada lo admita, con una alternativa explícita para rutas incompatibles que conserve las mismas validaciones.
+
+#### Scenario: Ruta incompatible con el esquema
+- **WHEN** sin grupo de proveedores la ruta rechaza explícitamente el formato estructurado por incompatibilidad
+- **THEN** el sistema puede solicitar el formato compatible una sola vez y conserva el control de errores y validación
+
+#### Scenario: Incompatibilidad con el grupo de proveedores activo
+- **WHEN** la ruta principal rechaza el formato requerido
+- **THEN** el sistema pasa al respaldo disponible sin repetir la petición en la ruta principal
+
 ### Requirement: Puntaje final calculado por el sistema
 
 El sistema SHALL calcular el resultado en estrellas. El modelo aporta los criterios y la evidencia. La aplicación valida, suma, resta deducciones, acota entre 0 y 5, aplica los máximos correspondientes y redondea una sola vez a la media estrella más próxima, con empates hacia arriba. SHALL conservar el resultado previo al redondeo y el valor visible.
-
-#### Scenario: Pesos y precisión de los criterios
-- **WHEN** se valida un desglose de la rúbrica 3
-- **THEN** se aplican estos máximos por criterio
-
-| Criterio de la rúbrica 3 | Máximo |
-|---|---:|
-| Competencias y habilidades | 2 |
-| Experiencia y responsabilidades | 1 |
-| Alineación del cargo | 1 |
-| Educación o certificaciones | 0,5 |
-| Otros criterios explícitos del perfil | 0,5 |
-
-- **AND** los criterios admiten pasos de 0,05 y solo educación y otros criterios del perfil admiten `no_aplica`, que recibe el máximo
-
-#### Scenario: Exclusión de información ajena al cálculo
-- **WHEN** se prepara la puntuación
-- **THEN** la ubicación y la modalidad se resuelven fuera del puntaje y se excluyen atributos personales ajenos a la idoneidad laboral
 
 #### Scenario: Suma válida
 - **WHEN** la suma después de deducciones y máximos es 3,25
@@ -33,11 +98,6 @@ El sistema SHALL calcular el resultado en estrellas. El modelo aporta los criter
 #### Scenario: Puntaje o deducción inválidos
 - **WHEN** un criterio excede su máximo o incumple su precisión
 - **THEN** la respuesta se rechaza y el modelo no puede fijar ni el total ni la magnitud de las deducciones
-
-#### Scenario: Coinciden varios máximos
-- **WHEN** el resultado tras deducciones es 4,5, falta acreditar una condición obligatoria y el liderazgo es incierto
-- **THEN** se aplica el máximo más estricto de 3,5 y se explica en el desglose
-- **AND** si el resultado ya era 3, permanece en 3 sin un descuento adicional
 
 ### Requirement: Aplicar deducciones solo por requisitos críticos explícitos
 
@@ -103,6 +163,33 @@ El sistema SHALL intentar una corrección local inequívoca si es posible. Sin g
 - **THEN** el sistema conserva la categoría de transporte y no solicita reparación sintáctica
 
 ## ADDED Requirements
+
+### Requirement: Pesos de la rúbrica 3 y aplicación de máximos
+
+El sistema SHALL conservar la distribución de la rúbrica 3 y aplicar el máximo más restrictivo cuando coincidan varias condiciones. SHALL separar los criterios de idoneidad de los filtros de elegibilidad.
+
+#### Scenario: Pesos y precisión de los criterios
+- **WHEN** se valida un desglose de la rúbrica 3
+- **THEN** se aplican estos máximos por criterio
+
+| Criterio de la rúbrica 3 | Máximo |
+|---|---:|
+| Competencias y habilidades | 2 |
+| Experiencia y responsabilidades | 1 |
+| Alineación del cargo | 1 |
+| Educación o certificaciones | 0,5 |
+| Otros criterios explícitos del perfil | 0,5 |
+
+- **AND** los criterios admiten pasos de 0,05 y solo educación y otros criterios del perfil admiten `no_aplica`, que recibe el máximo
+
+#### Scenario: Exclusión de información ajena al cálculo
+- **WHEN** se prepara la puntuación
+- **THEN** la ubicación y la modalidad se resuelven fuera del puntaje y se excluyen atributos personales ajenos a la idoneidad laboral
+
+#### Scenario: Coinciden varios máximos
+- **WHEN** el resultado tras deducciones es 4,5, falta acreditar una condición obligatoria y el liderazgo es incierto
+- **THEN** se aplica el máximo más estricto de 3,5 y se explica en el desglose
+- **AND** si el resultado ya era 3, permanece en 3 sin un descuento adicional
 
 ### Requirement: Ficha suficiente antes de solicitar una evaluación
 
@@ -200,7 +287,7 @@ El sistema SHALL presentar estrellas, criterios, razones, brechas, deducciones y
 
 #### Scenario: Conversión sin inferencia
 - **WHEN** se migran resultados de la escala 0–10
-- **THEN** se divide por dos el valor sin redondear y se convierten también mínimos, umbrales de descubrimiento y capturas numéricas de reportes
+- **THEN** se divide por dos la nota original, se regenera la nota visible redondeada a media estrella y se convierten también mínimos, umbrales de descubrimiento y capturas numéricas de reportes
 - **AND** la conversión no llama a IA ni simula una nueva evaluación con el prompt actual
 
 #### Scenario: Umbral y organización

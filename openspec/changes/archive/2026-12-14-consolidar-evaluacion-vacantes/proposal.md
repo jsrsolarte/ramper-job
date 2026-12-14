@@ -20,6 +20,8 @@ Esta propuesta retrospectiva reúne el comportamiento probado hasta **1.10.0 en 
 
 - `compatibilidad-vacantes` — Contrato transversal del análisis, desde la selección de evidencia hasta el resultado que ve la persona. Consultar la [especificación consolidada](specs/compatibilidad-vacantes/spec.md).
 
+- `dashboard-vacantes` — Presentación accesible y filtro por estrellas exactas.
+
 ## Impact
 
 Abarca `profiles`, `jobs`, `matching`, `dashboard`, Redis, Celery y el cliente de OmniRoute. La [decisión técnica](design.md) identifica código, migraciones, dependencias y divergencias. El [registro de validación](validacion.md) separa experimentos y controles. La [lista de trabajo](tasks.md) distingue lo comprobado de lo pendiente.

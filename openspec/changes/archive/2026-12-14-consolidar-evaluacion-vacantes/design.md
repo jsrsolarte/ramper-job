@@ -45,7 +45,7 @@ La aplicación conoce las referencias válidas del CV, las metas y los estados d
 | `openrouter/nvidia/nemotron-3-ultra-550b-a55b:free` | Principal | Principal |
 | `cx/gpt-6.1-terra` | Respaldo | Respaldo |
 
-El [overlay de staging](../../../deploy/overlays/staging/kustomization.yaml) configura `OMNIROUTE_PRIMARY_POOL` y `OMNIROUTE_BACKUP_MODEL`. Ambos deben configurarse juntos. Sin ellos opera la selección anterior por etapa o `OMNIROUTE_MODEL`. Una ruta opaca como `auto` puede elegir proveedores internamente y no garantiza las exclusiones. El orden rota por etapa con Redis y omite rutas en pausa. Sin los controles de Redis se selecciona al azar. No hay sondeo de saldo en tiempo real. Las exclusiones de Cloudflare corresponden a `scoring` y `profile_evidence`.
+El [overlay de staging](../../../../deploy/overlays/staging/kustomization.yaml) configura `OMNIROUTE_PRIMARY_POOL` y `OMNIROUTE_BACKUP_MODEL`. Ambos deben configurarse juntos. Sin ellos opera la selección anterior por etapa o `OMNIROUTE_MODEL`. Una ruta opaca como `auto` puede elegir proveedores internamente y no garantiza las exclusiones. El orden rota por etapa con Redis y omite rutas en pausa. Sin los controles de Redis se selecciona al azar. No hay sondeo de saldo en tiempo real. Las exclusiones de Cloudflare corresponden a `scoring` y `profile_evidence`.
 
 | Etapa | Máximo de salida solicitado | Esfuerzo mínimo solicitado |
 |---|---:|---|
@@ -80,7 +80,7 @@ Para errores con pausa de transporte se usa el mayor valor entre la pausa base y
 
 `matching/services.py` versiona la configuración y conserva los parámetros de la rúbrica vigente. Los identificadores 2, 4, 6, 7 y 8 observados en pruebas son locales de staging. La configuración 8 corresponde al prompt 13 y la rúbrica 3. El cambio de versión de prompt permite separar los análisis previos.
 
-`matching/schemas.py` valida criterios, citas y condiciones. La [tabla de máximos](specs/compatibilidad-vacantes/spec.md) se aplica sobre el resultado ya deducido. Por ejemplo, 5 menos 1 por contradicción da 4 y luego se limita a 2,5. Dos requisitos sin acreditar limitan 4 a 3 sin agregar deducciones. Si el resultado era 2, no se eleva. La regla anterior de subordinación se conserva en `level_limit`. Otros máximos nuevos se registran en `score_limit` con `before`, `maximum`, `code` y `explanation` solo si redujeron la nota. El [panel](../../../dashboard/templates/dashboard/home.html) expone el motivo.
+`matching/schemas.py` valida criterios, citas y condiciones. La [tabla de máximos](specs/compatibilidad-vacantes/spec.md) se aplica sobre el resultado ya deducido. Por ejemplo, 5 menos 1 por contradicción da 4 y luego se limita a 2,5. Dos requisitos sin acreditar limitan 4 a 3 sin agregar deducciones. Si el resultado era 2, no se eleva. La regla anterior de subordinación se conserva en `level_limit`. Otros máximos nuevos se registran en `score_limit` con `before`, `maximum`, `code` y `explanation` solo si redujeron la nota. El [panel](../../../../dashboard/templates/dashboard/home.html) expone el motivo.
 
 La detección distingue funciones, título, alternativas explícitas y contradicciones. La coincidencia exacta no resuelve sinónimos. Las expresiones de autoridad en español y los filtros de deseables son heurísticos. La lista de exigencias depende de que el modelo las identifique y separe. Un requisito omitido o parafraseado dos veces puede alterar el conteo. La comprobación de autoridad incierta se usa si la alineación es positiva y todas las metas requieren liderazgo. El mecanismo de doble señal puede recuperar una cita omitida cuando hay evidencia próxima de supervisión y ausencia de autoridad.
 
@@ -98,8 +98,8 @@ La conversión divide por dos los campos antiguos y no vuelve a convertir instan
 
 ## Risks / Trade-offs
 
-- La [propuesta de calidad de fichas](../calidad-fichas-alineacion-cargo/proposal.md) contempla otra distribución de pesos. Se conserva 2 / 1 / 1 / 0,5 / 0,5. No se da por implementada una regla lingüística especial ni la segunda revisión general.
-- [Reportes](../reportar-calificacion-vacantes/proposal.md), [evidencia](../mejorar-cobertura-evidencia-cv/proposal.md) y [salida de puntuación](../optimizar-salida-puntuacion/proposal.md) mantienen su historial. Antes de archivar, reconciliar los cambios solapados con la [spec base](../../specs/compatibilidad-vacantes/spec.md), especialmente reparación remota, cálculo y pendientes sin evidencia.
+- La [propuesta de calidad de fichas](../../calidad-fichas-alineacion-cargo/proposal.md) contempla otra distribución de pesos. Se conserva 2 / 1 / 1 / 0,5 / 0,5. No se da por implementada una regla lingüística especial ni la segunda revisión general.
+- [Reportes](../../reportar-calificacion-vacantes/proposal.md), [evidencia](../../mejorar-cobertura-evidencia-cv/proposal.md) y [salida de puntuación](../../optimizar-salida-puntuacion/proposal.md) mantienen su historial. Al archivar esta consolidación se actualizaron las reglas de la [spec base](../../../specs/compatibilidad-vacantes/spec.md) sobre reparación remota, cálculo y requisitos sin evidencia. Las propuestas abiertas deben revisarse contra esas reglas antes de su integración.
 - La muestra sintética permite verificar casos concretos. No mide estabilidad prolongada, exactitud poblacional ni diferencias entre bolsas.
 
 ## Migration Plan

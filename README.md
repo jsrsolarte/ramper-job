@@ -2,7 +2,7 @@
 
 Asistente privado para reunir vacantes y organizarlas según el perfil de cada familiar.
 
-[Evaluación de vacantes en 1.10.0](openspec/changes/consolidar-evaluacion-vacantes/proposal.md) · [Pruebas de staging](openspec/changes/consolidar-evaluacion-vacantes/validacion.md)
+[Evaluación de vacantes en 1.10.0](openspec/specs/compatibilidad-vacantes/spec.md) · [Pruebas de staging](openspec/changes/archive/2026-12-14-consolidar-evaluacion-vacantes/validacion.md)
 
 ## Inicio local
 

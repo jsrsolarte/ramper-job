@@ -21,6 +21,8 @@ from django.views.decorators.http import require_POST
 
 from jobs.models import JobSourceStatus, ManualVacancySubmission
 from jobs.tasks import process_manual_vacancy_submission
+from dashboard.forms import VacancyAnalysisReportReviewForm
+from dashboard.models import VacancyAnalysisReport, VacancyAnalysisReportStatusEvent
 from matching.models import AICallAttempt, AIHTTPCall, VacancyAnalysis
 from profiles.models import Profile
 
@@ -94,6 +96,59 @@ def admin_center(request):
         "applicant_count": get_user_model().objects.filter(is_superuser=False, is_staff=False).count(),
         "processing_paused": processing_is_paused(),
         "automatic_refresh_schedule": next_periodic_refresh_schedule(),
+    })
+
+
+@platform_admin_required
+def vacancy_analysis_reports(request):
+    period = request.GET.get("period", "30d")
+    if period not in {"24h", "7d", "30d"}:
+        period = "30d"
+    start = timezone.now() - PERIODS[period][1]
+    period_reports = VacancyAnalysisReport.objects.filter(created_at__gte=start).select_related(
+        "profile", "profile__owner", "analysis", "analysis__vacancy", "analysis__matching_config", "reviewed_by"
+    ).prefetch_related("status_events__changed_by")
+    reports = period_reports
+    status = request.GET.get("status", "")
+    reason = request.GET.get("reason", "")
+    if status in VacancyAnalysisReport.Status.values:
+        reports = reports.filter(status=status)
+    else:
+        status = ""
+    if reason in VacancyAnalysisReport.Reason.values:
+        reports = reports.filter(reason=reason)
+    else:
+        reason = ""
+    if request.method == "POST":
+        report = get_object_or_404(VacancyAnalysisReport, pk=request.POST.get("report_id"))
+        old_status = report.status
+        form = VacancyAnalysisReportReviewForm(request.POST, instance=report)
+        if form.is_valid():
+            changed = form.save(commit=False)
+            state_changed = changed.status != old_status
+            if state_changed:
+                changed.state_changed_at = timezone.now()
+            changed.reviewed_by = request.user
+            changed.reviewed_at = timezone.now()
+            changed.save(update_fields=["status", "internal_note", "state_changed_at", "reviewed_by", "reviewed_at", "updated_at"])
+            if state_changed:
+                VacancyAnalysisReportStatusEvent.objects.create(
+                    report=changed, from_status=old_status, to_status=changed.status, changed_by=request.user,
+                )
+            messages.success(request, "Reporte actualizado.")
+        else:
+            messages.error(request, "No se pudo actualizar el reporte; revisa el estado y la nota interna.")
+        return redirect(f"{reverse('operations:vacancy_analysis_reports')}?period={period}&status={status}&reason={reason}")
+    counts = {
+        "total": period_reports.count(),
+        "by_status": [{"label": label, "count": period_reports.filter(status=value).count()} for value, label in VacancyAnalysisReport.Status.choices],
+        "by_reason": [{"label": label, "count": period_reports.filter(reason=value).count()} for value, label in VacancyAnalysisReport.Reason.choices],
+    }
+    page = Paginator(reports, 25).get_page(request.GET.get("page"))
+    return render(request, "operations/vacancy_analysis_reports.html", {
+        "reports": page, "counts": counts, "period": period, "period_label": PERIODS[period][0],
+        "status": status, "reason": reason, "statuses": VacancyAnalysisReport.Status.choices,
+        "reasons": VacancyAnalysisReport.Reason.choices,
     })
 
 
@@ -638,7 +693,7 @@ def dashboard(request):
                         Q(status=VacancyAnalysis.Status.COMPLETED)
                         & Q(profile__vacancy_discoveries__vacancy_id=F("vacancy_id"))
                         & Q(profile__vacancy_discoveries__auto_discard_threshold__gt=0)
-                        & Q(score__lt=F("profile__vacancy_discoveries__auto_discard_threshold"))
+                        & Q(score_stars__lt=F("profile__vacancy_discoveries__auto_discard_threshold"))
                     ),
                     distinct=True,
                 ),

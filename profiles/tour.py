@@ -24,21 +24,21 @@ TOUR_STEPS = (
     {
         "id": "phrases",
         "title": "Frases de búsqueda",
-        "text": "Agrega cargos o áreas que te interesan. La IA también puede proponer frases relacionadas con la experiencia de tu CV; tú decides qué criterios guardar.",
+        "text": "Agrega al menos una de tus frases de búsqueda y usa dos o más palabras por frase. La IA también puede proponer términos relacionados con tu CV; tú decides qué guardar.",
         "url_name": "profiles:edit",
         "target": "phrases",
     },
     {
         "id": "locations",
         "title": "Dónde quieres trabajar",
-        "text": "Incluye las ciudades o zonas donde aceptarías una oportunidad. Puedes elegir varias ubicaciones cercanas y ajustar la lista cuando cambien tus preferencias.",
+        "text": "Incluye al menos una ciudad o zona donde aceptarías una oportunidad. Puedes elegir varias ubicaciones cercanas y ajustar la lista cuando cambien tus preferencias.",
         "url_name": "profiles:edit",
         "target": "locations",
     },
     {
         "id": "remote",
         "title": "Trabajo remoto",
-        "text": "Activa esta opción si también quieres considerar vacantes remotas. Esta preferencia se evalúa junto con las ubicaciones que guardaste.",
+        "text": "Activa esta opción para considerar vacantes remotas. Remoto describe la modalidad, no la ubicación; agrega también una ciudad o zona donde podrías trabajar.",
         "url_name": "profiles:edit",
         "target": "remote",
     },
@@ -59,7 +59,7 @@ TOUR_STEPS = (
     {
         "id": "stars",
         "title": "Filtra recomendaciones por estrellas",
-        "text": "En Recomendaciones puedes filtrar por un mínimo de estrellas y ver las vacantes con ese puntaje o más. Este filtro no cambia el umbral de tu perfil ni el estado de ninguna vacante.",
+        "text": "En Recomendaciones puedes filtrar por la calificación exacta en estrellas. Este filtro no cambia el umbral de tu perfil ni el estado de ninguna vacante.",
         "url_name": "dashboard:home",
         "target": "score-filter",
         "fallback_target": "dashboard-content",

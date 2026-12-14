@@ -42,7 +42,7 @@ class DiscardStaleRecommendationsTests(TestCase):
             vacancy=vacancy,
             matching_config=self.config,
             status=VacancyAnalysis.Status.COMPLETED,
-            score=8,
+            score=4,
             score_breakdown={"skills": {"score": 4}},
             completed_at=completed_at or timezone.now() - timedelta(days=8),
         )

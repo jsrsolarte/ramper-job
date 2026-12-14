@@ -46,7 +46,7 @@ class FollowUpArchivalTests(TestCase):
             vacancy=vacancy,
             matching_config=self.config,
             status=VacancyAnalysis.Status.COMPLETED,
-            score=8,
+            score=4,
             score_breakdown={"skills": {"score": 4}},
             completed_at=timezone.now() - timedelta(days=state_age_days),
         )
@@ -87,12 +87,12 @@ class FollowUpArchivalTests(TestCase):
         VacancyAnalysis.objects.create(
             profile=self.profile, profile_revision=self.revision, vacancy=shared,
             matching_config=self.config, status=VacancyAnalysis.Status.COMPLETED,
-            score=8, score_breakdown={"skills": {"score": 4}},
+            score=4, score_breakdown={"skills": {"score": 4}},
         )
         VacancyAnalysis.objects.create(
             profile=self.other_profile, profile_revision=self.other_revision, vacancy=shared,
             matching_config=self.config, status=VacancyAnalysis.Status.COMPLETED,
-            score=8, score_breakdown={"skills": {"score": 4}},
+            score=4, score_breakdown={"skills": {"score": 4}},
         )
         old_follow_up = VacancyFollowUp.objects.create(
             profile=self.profile, vacancy=shared, status=VacancyFollowUp.Status.APPLIED,
@@ -125,7 +125,7 @@ class FollowUpArchivalTests(TestCase):
             vacancy=vacancy,
             matching_config=self.config,
             status=VacancyAnalysis.Status.COMPLETED,
-            score=8,
+            score=4,
             score_breakdown={"skills": {"score": 4}},
         )
         other_follow_up = VacancyFollowUp.objects.create(

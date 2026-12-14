@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load vacancy_links %}
 {% block title %}Vacantes por analizar · Jobs{% endblock %}
 {% block content %}
 <section class="hero" data-tour="dashboard-content">
@@ -17,6 +18,7 @@
           <span class="pending-badge">Pendiente de análisis</span>
         </div>
         <h2>{{ analysis.vacancy.title }}</h2>
+        {% if analysis.location_coverage_unconfirmed %}<p class="notice notice-warning" role="status">La publicación no confirma la modalidad o desde qué ubicaciones se puede trabajar. Revisa esa condición con la empresa.</p>{% endif %}
         <p class="vacancy-published">
           <time datetime="{{ analysis.created_at|date:'c' }}" aria-label="Agregada a Por analizar el {{ analysis.created_at|date:'d/m/Y H:i' }}">
             Agregada a Por analizar · {{ analysis.created_at|date:'d/m/Y H:i' }}
@@ -38,7 +40,7 @@
         {% endif %}
         <footer class="card-footer">
           <span class="source-label">Fuente · {{ analysis.vacancy.source }}</span>
-          {% if analysis.vacancy.original_url %}<a class="button" href="{{ analysis.vacancy.original_url }}" target="_blank" rel="noopener noreferrer">Ver publicación original ↗</a>{% endif %}
+          {% if analysis.vacancy.original_url %}<a class="button" href="{{ analysis.vacancy|application_url }}" target="_blank" rel="noopener noreferrer">Ver publicación original ↗</a>{% endif %}
         </footer>
       </article>
     {% endfor %}

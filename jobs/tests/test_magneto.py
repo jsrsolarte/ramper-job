@@ -44,6 +44,7 @@ class MagnetoParsingTests(SimpleTestCase):
 
         self.assertEqual(len(listings), 1)
         self.assertEqual(listings[0].location, "Remoto")
+        self.assertEqual(listings[0].raw_data["listing_facts"]["modality"], "remoto")
         self.assertIsNone(listings[0].salary)
         self.assertIsNone(listings[0].raw_data.get("publication_label"))
 
@@ -65,6 +66,19 @@ class MagnetoParsingTests(SimpleTestCase):
         self.assertEqual(details["salary_observations"][-1], {
             "source": "jobposting", "value": {"min": 1838450, "currency": "COP"},
         })
+
+    def test_structured_telecommute_location_and_coverage_are_preserved(self):
+        html = '''<script type="application/ld+json">{
+          "@type":"JobPosting", "title":"Analista de prueba",
+          "jobLocationType":"TELECOMMUTE",
+          "applicantLocationRequirements":{"@type":"Country","name":"Colombia"}
+        }</script><h1>Analista de prueba</h1>'''
+        details = self.connector.parse_detail(
+            html, "https://www.magneto365.com/co/empleos/analista-prueba-1",
+        )
+        self.assertEqual(details["modality"], "remoto")
+        self.assertEqual(details["modality_source"], "jobposting")
+        self.assertEqual(details["remote_coverage"]["name"], "Colombia")
 
     def test_ambiguous_identity_retains_original_listing_fields(self):
         listing = JobListing(

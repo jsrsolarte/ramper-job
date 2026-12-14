@@ -19,7 +19,7 @@ class ApplicantStatisticsTests(TestCase):
         self.admin = User.objects.create_superuser("owner", password="strong-admin-pass")
         self.applicant = User.objects.create_user("candidate", password="strong-applicant-pass")
         self.other_applicant = User.objects.create_user("other", password="another-applicant-pass")
-        self.profile = Profile.objects.create(owner=self.applicant, revision_number=1, min_score=10)
+        self.profile = Profile.objects.create(owner=self.applicant, revision_number=1, min_score=5)
         self.revision = ProfileRevision.objects.create(profile=self.profile, version=1)
         self.other_profile = Profile.objects.create(owner=self.other_applicant, revision_number=1)
         self.other_revision = ProfileRevision.objects.create(profile=self.other_profile, version=1)
@@ -57,7 +57,7 @@ class ApplicantStatisticsTests(TestCase):
                 self.revision,
                 title=f"Estado {index}",
                 status=VacancyAnalysis.Status.COMPLETED,
-                score=2,
+                score=1,
             )
             VacancyFollowUp.objects.create(
                 profile=self.profile,
@@ -70,14 +70,14 @@ class ApplicantStatisticsTests(TestCase):
             self.revision,
             title="Pendiente implicita",
             status=VacancyAnalysis.Status.COMPLETED,
-            score=2,
+            score=1,
         )
         archived = self._analysis(
             self.profile,
             self.revision,
             title="Archivada",
             status=VacancyAnalysis.Status.COMPLETED,
-            score=10,
+            score=5,
         )
         VacancyFollowUp.objects.create(
             profile=self.profile,
@@ -90,7 +90,7 @@ class ApplicantStatisticsTests(TestCase):
             self.other_revision,
             title="Privada de otro perfil",
             status=VacancyAnalysis.Status.COMPLETED,
-            score=10,
+            score=5,
         )
         VacancyFollowUp.objects.create(
             profile=self.other_profile,
@@ -113,7 +113,7 @@ class ApplicantStatisticsTests(TestCase):
             self.revision,
             title="Puntaje bajo el minimo",
             status=VacancyAnalysis.Status.COMPLETED,
-            score=2,
+            score=1,
         )
         ProfileVacancyDiscovery.objects.create(
             profile=self.profile,
@@ -133,7 +133,7 @@ class ApplicantStatisticsTests(TestCase):
             self.revision,
             title="Reanalizada",
             status=VacancyAnalysis.Status.COMPLETED,
-            score=8,
+            score=4,
             completed_at=timezone.now() - timedelta(days=10),
         )
         latest = VacancyAnalysis.objects.create(
@@ -154,7 +154,7 @@ class ApplicantStatisticsTests(TestCase):
             self.revision,
             title="Completa vigente",
             status=VacancyAnalysis.Status.COMPLETED,
-            score=6,
+            score=3,
             completed_at=timezone.now(),
         )
         statistics = build_applicant_statistics(self.profile)
@@ -175,7 +175,7 @@ class ApplicantStatisticsTests(TestCase):
             self.revision,
             title="Revision anterior",
             status=VacancyAnalysis.Status.COMPLETED,
-            score=8,
+            score=4,
             completed_at=timezone.now() - timedelta(days=30),
         )
         current_revision = ProfileRevision.objects.create(profile=self.profile, version=2)
@@ -205,7 +205,7 @@ class ApplicantStatisticsTests(TestCase):
             self.revision,
             title="Primera",
             status=VacancyAnalysis.Status.COMPLETED,
-            score=6,
+            score=3,
         )
         second = self._analysis(
             self.profile,

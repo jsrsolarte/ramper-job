@@ -24,7 +24,7 @@ class HTTPCallTelemetryTests(TestCase):
         response = Mock()
         response.json.return_value = {'choices': [{'message': {'content': '{"keywords": ["SQL"]}'}}],
                                       'model': 'unverified-model',
-                                      'usage': {'prompt_tokens': 3, 'completion_tokens': 4}}
+                                      'usage': {'prompt_tokens': 3, 'completion_tokens': 4, 'completion_tokens_details': {'reasoning_tokens': 2}}}
         post.side_effect = [rejected, response]
         self.request_keywords()
         calls = list(AIHTTPCall.objects.order_by('pk'))
@@ -34,6 +34,7 @@ class HTTPCallTelemetryTests(TestCase):
         self.assertEqual(calls[1].validation_outcome, 'parsed')
         self.assertEqual(calls[1].effective_model, '')
         self.assertEqual((calls[1].input_tokens, calls[1].output_tokens), (3, 4))
+        self.assertEqual((calls[1].requested_output_tokens, calls[1].reasoning_tokens), (512, 2))
         self.assertNotIn('synthetic', str(list(AIHTTPCall.objects.values())))
 
     @patch('matching.client.requests.post', side_effect=Timeout())
@@ -98,6 +99,43 @@ class HTTPCallTelemetryTests(TestCase):
         post.assert_called_once()
         call = AIHTTPCall.objects.get()
         self.assertEqual((call.finish_reason, call.error_category), ('length', 'omniroute.truncated'))
+
+    @patch('matching.client.requests.post')
+    def test_length_with_missing_or_null_content_is_truncated(self, post):
+        for choice in (
+            {'finish_reason': 'length', 'message': {'content': None}},
+            {'finish_reason': 'length', 'message': {}},
+            {'finish_reason': 'length'},
+        ):
+            with self.subTest(choice=choice):
+                AIHTTPCall.objects.all().delete()
+                post.reset_mock()
+                response = Mock()
+                response.json.return_value = {'choices': [choice],
+                                              'usage': {'prompt_tokens': 12, 'completion_tokens': 34}}
+                post.return_value = response
+                with self.assertRaises(OmniRouteError) as caught:
+                    self.request_keywords()
+                self.assertEqual(caught.exception.category, 'omniroute.truncated')
+                self.assertEqual((caught.exception.input_tokens, caught.exception.output_tokens), (12, 34))
+                post.assert_called_once()
+                call = AIHTTPCall.objects.get()
+                self.assertEqual((call.finish_reason, call.error_category, call.input_tokens, call.output_tokens),
+                                 ('length', 'omniroute.truncated', 12, 34))
+
+    @patch('matching.client.requests.post')
+    def test_missing_content_without_length_and_malformed_choices_remain_invalid(self, post):
+        for choices in ([{'finish_reason': 'stop', 'message': {'content': None}}],
+                        [{'message': {}}], [], [None]):
+            with self.subTest(choices=choices):
+                AIHTTPCall.objects.all().delete()
+                response = Mock()
+                response.json.return_value = {'choices': choices}
+                post.return_value = response
+                with self.assertRaises(OmniRouteError) as caught:
+                    self.request_keywords()
+                self.assertEqual(caught.exception.category, 'omniroute.invalid_shape')
+                self.assertEqual(AIHTTPCall.objects.get().error_category, 'omniroute.invalid_shape')
 
     @patch('matching.client.requests.post', side_effect=Timeout())
     def test_deferred_events_survive_inner_business_rollback(self, post):

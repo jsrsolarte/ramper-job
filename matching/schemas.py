@@ -1,11 +1,12 @@
+import re
 from decimal import Decimal, InvalidOperation
 from django.db import transaction
 from django.utils import timezone
 
-from .score_scale import calculate_star_total
+from .score_scale import rounded_star_score
 
 from .models import (
-    CRITICAL_REQUIREMENT_DEDUCTION,
+    PROMPT_VERSION,
     RUBRIC_CRITERIA,
     RUBRIC_STATUSES,
     RUBRIC_VERSION,
@@ -46,8 +47,151 @@ def validate_search_keywords(payload: dict) -> list[str]:
     return normalized
 
 
-def validate_analysis(payload: dict, *, rubric_version: int = RUBRIC_VERSION,
-                      critical_deduction=None) -> dict:
+LEVEL_LIMIT = Decimal("2.5")
+# Conservative gate for the ceiling. Task lists and job titles alone do not
+# prove that a role excludes leadership or independent decision making.
+_LEADERSHIP_GOAL = re.compile(
+    r"\b(?:director(?:a)?|direcci[oó]n|geren(?:te|cia)|jef(?:e|a|atura)|coordin(?:ador(?:a)?|aci[oó]n)|"
+    r"l[ií]der(?:azgo)?|supervis(?:or(?:a)?|i[oó]n)|manager|head|lead)\b", re.I,
+)
+_SUBORDINATION = re.compile(
+    r"\b(?:sin (?:personal|equipo a cargo|autonom[ií]a|mando|capacidad de decisi[oó]n)|"
+    r"bajo (?:la )?(?:supervisi[oó]n directa|instrucciones)|siguiendo (?:las )?instrucciones|"
+    r"no (?:decide|coordina personas|tendr[aá] personal a cargo)|revisi[oó]n de un tutor)\b", re.I,
+)
+
+
+_SUPERVISED = re.compile(
+    r"\b(?:siguiendo (?:las )?instrucciones|bajo (?:la )?supervisi[oó]n directa|"
+    r"reporta al (?:supervisor|coordinador|jefe)|revisi[oó]n de un tutor)\b", re.I,
+)
+_NO_AUTHORITY = re.compile(
+    r"\b(?:sin (?:personal a cargo|personal ni decisiones|autonom[ií]a|mando)|"
+    r"no decide [^.]{1,60} ni coordina personas)\b", re.I,
+)
+_LEADS_TEAM = re.compile(
+    r"\b(?:liderar?|dirigir|dirige|supervisar?|coordinar?)\s+(?:a\s+)?(?:\w+\s+){0,3}"
+    r"(?:equipo|personal|vendedores|asesores|ingenieros|centros)\b", re.I,
+)
+
+
+_SENIORITY_PENALTY = re.compile(
+    r"\b(?:sobrecu?alific(?:ad[oa]s?|aci[oó]n)|"
+    r"trayectoria superior|nivel jer[aá]rquico|perfil superior|overqualified|overqualification)\b", re.I,
+)
+_LEVEL_CONFLICT = re.compile(
+    r"\b(?:subordinad[oa]s?|bajo supervisi[oó]n|sin personal a cargo|busca liderar|"
+    r"exige liderazgo|nivel de autonom[ií]a|menor autonom[ií]a|"
+    r"(?:conflicto|diferencia|desajuste|desfase|incompatibilidad) de (?:nivel|jerarqu[ií]a)|"
+    r"liderazgo (?:previo|anterior)|trayectoria de liderazgo|bajo tutor[ií]a)\b", re.I,
+)
+
+
+def validate_explicit_target(result, phrases, vacancy):
+    """Reject a seniority objection, never award points for a title alone."""
+    title = str(vacancy.get("title") or "").strip().casefold()
+    if not title or _LEADERSHIP_GOAL.search(title) or not any(
+        phrase.strip().casefold() == title for phrase in phrases
+    ):
+        return
+    alignment = result["score_breakdown"]["alignment"]
+    gaps = " ".join(result["gaps"])
+    explanation = alignment["evidence"] + " " + gaps
+    if _SENIORITY_PENALTY.search(gaps) or (
+        alignment["score"] < 1 and (_SENIORITY_PENALTY.search(explanation) or _LEVEL_CONFLICT.search(explanation))
+    ):
+        raise InvalidAnalysisError("analysis.level.explicit_target", "La objeción de nivel contradice la meta elegida.")
+
+
+def _explicit_subordination(phrases, duties):
+    """Recover an omitted citation only from two nearby, independent signals."""
+    if not phrases or not all(_LEADERSHIP_GOAL.search(phrase) for phrase in phrases):
+        return None
+    for text in duties:
+        supervision = _SUPERVISED.search(text)
+        authority = _NO_AUTHORITY.search(text)
+        if not supervision or not authority:
+            continue
+        start = min(supervision.start(), authority.start())
+        end = max(supervision.end(), authority.end())
+        if end - start <= 240:
+            stop = text.find(".", end, start + 240)
+            if stop >= 0:
+                end = stop + 1
+            return {"target": phrases[0], "duty": text[max(0, end - 240):end]}
+    return None
+
+
+def _verified_level_gap(gap, alignment, phrases, vacancy):
+    """Only a cited leadership preference and a cited duty can justify a ceiling."""
+    if not isinstance(gap, dict) or set(gap) != {"target", "duty"}:
+        raise InvalidAnalysisError("analysis.level.schema", "Formato de nivel inválido.")
+    target, duty = gap["target"], gap["duty"]
+    duties = [vacancy[key] for key in ("responsibilities", "description")
+              if isinstance(vacancy.get(key), str)]
+    # A title alone never establishes subordination. An explicit interest
+    # in this exact role takes precedence over another search alternative.
+    title = str(vacancy.get("title") or "").strip().casefold()
+    if title and any(title == phrase.strip().casefold() for phrase in phrases):
+        return None
+    quality = vacancy.get("quality") or {}
+    if (quality.get("essential_content_sufficient") is False
+            or {"responsibilities", "description"}.intersection(quality.get("truncated_fields", []))):
+        return None
+    if any(_LEADS_TEAM.search(text) for text in duties):
+        return None
+    if gap == {"target": "", "duty": ""}:
+        return _explicit_subordination(phrases, duties)
+    if (alignment["status"] != "contradicho" or not isinstance(target, str)
+            or not target.strip() or len(target) > 240 or target not in phrases
+            or not isinstance(duty, str) or not 12 <= len(duty.strip()) <= 240
+            or not any(isinstance(text, str) and duty in text for text in duties)):
+        raise InvalidAnalysisError("analysis.level.evidence", "El desajuste de nivel no tiene citas verificables.")
+    if not _LEADERSHIP_GOAL.search(target) or not _SUBORDINATION.search(duty):
+        raise InvalidAnalysisError("analysis.level.uncertain", "La cita no acredita una diferencia de responsabilidad.")
+    return gap
+
+
+_OPTIONAL = re.compile(
+    r"\b(?:deseable[s]?|preferible[s]?|opcional(?:es)?|no (?:es )?(?:obligatori[oa]|indispensable)|"
+    r"se (?:valora|prefiere)|será un plus)\b", re.I,
+)
+_AUTHORITY = re.compile(
+    r"\b(?:(?:decid[ei]r?|aprueba|aprobar|defin[ei]r?|asigna[r]?|administrar?|gestionar?)\s+"
+    r"(?:\w+\s+){0,2}(?:presupuestos?|metas|cuotas|recursos|turnos)|"
+    r"(?:equipo|personal|colaboradores|empleados) a cargo|toma de decisiones estratégicas)\b", re.I,
+)
+
+
+def _authority_confirmed(vacancy):
+    for key in ("responsibilities", "description"):
+        text = vacancy.get(key)
+        if not isinstance(text, str):
+            continue
+        for clause in re.split(r"[.;!?\n]", text):
+            for pattern in (_LEADS_TEAM, _AUTHORITY):
+                for match in pattern.finditer(clause):
+                    prefix = clause[:match.start()]
+                    if not re.search(r"\b(?:no|sin|nunca|experiencia|requisito|debe haber)\b", prefix, re.I):
+                        return True
+    return False
+
+
+def _score_limit(requirements, uncertain):
+    missing = [item for item in requirements if item["status"] == "sin_evidencia"]
+    if any(item["status"] == "contradicho" for item in requirements):
+        return Decimal("2.5"), "contradiction", "La evidencia contradice un requisito obligatorio."
+    if len(missing) >= 2:
+        return Decimal("3"), "multiple", "Falta acreditar dos o más requisitos obligatorios."
+    if missing:
+        return Decimal("3.5"), "missing", "Falta acreditar un requisito obligatorio."
+    if uncertain:
+        return Decimal("4"), "scope", "Buscas liderazgo y la oferta no confirma autoridad sobre personas o decisiones."
+    return None
+
+
+def validate_analysis(payload: dict, *, rubric_version: int = RUBRIC_VERSION, prompt_version=PROMPT_VERSION,
+                      critical_deduction=None, search_phrases=(), vacancy_facts=None) -> dict:
     if rubric_version != RUBRIC_VERSION:
         raise InvalidAnalysisError("analysis.rubric.version_unsupported", "La versión de rúbrica solicitada ya no está activa.")
     if not isinstance(payload, dict):
@@ -58,6 +202,9 @@ def validate_analysis(payload: dict, *, rubric_version: int = RUBRIC_VERSION,
         raise InvalidAnalysisError("analysis.rubric.version", "La respuesta no corresponde a la versión de rúbrica solicitada.")
     score_breakdown = _validate_score_breakdown(payload.get("score_breakdown"), rubric_version=rubric_version)
     critical_requirements = _validate_critical_requirements(payload.get("critical_requirements"))
+    if prompt_version >= 13:
+        critical_requirements = [item for item in critical_requirements
+                                 if not _OPTIONAL.search(item["requirement"])]
     if critical_deduction is None:
         critical_deduction = "1.0"
     deduction_per_requirement = Decimal(str(critical_deduction))
@@ -65,22 +212,53 @@ def validate_analysis(payload: dict, *, rubric_version: int = RUBRIC_VERSION,
         {"requirement": item["requirement"], "evidence": item["evidence"], "points": deduction_per_requirement}
         for item in critical_requirements if item["status"] == "contradicho"
     ]
+    gaps = _string_list(payload.get("gaps"), "brechas")
+    gap = None
+    uncertain = False
+    if vacancy_facts is not None:
+        alignment = score_breakdown["alignment"]
+        gap = _verified_level_gap(payload.get("level_gap"), alignment, search_phrases, vacancy_facts)
+        if gap and not payload["level_gap"]["target"]:
+            explanation = f'Buscas {gap["target"]}. La oferta indica «{gap["duty"]}».'
+            alignment.update(score=Decimal("0"), status="contradicho", evidence=explanation[:240])
+            gaps = [explanation[:220], *gaps[:2]]
+        elif not gap and search_phrases and all(_LEADERSHIP_GOAL.search(p) for p in search_phrases):
+            # A generic commercial title cannot establish authority on its own.
+            title = str(vacancy_facts.get("title") or "")
+            duties = str(vacancy_facts.get("responsibilities") or vacancy_facts.get("description") or "")
+            if prompt_version >= 13:
+                uncertain = alignment["score"] > 0 and not _authority_confirmed(vacancy_facts)
+            else:
+                uncertain = not _LEADERSHIP_GOAL.search(title) and not _LEADS_TEAM.search(duties)
+            if uncertain:
+                gaps = ["Confirma el alcance de las decisiones y la responsabilidad sobre el equipo.", *gaps[:2]]
     raw_total = sum((item["score"] for item in score_breakdown.values()), Decimal("0.0"))
-    # Keep the unrounded sum for discovery decisions. The displayed score is
-    # rounded only after every criterion and deduction has been applied.
-    threshold_score = max(Decimal("0"), min(Decimal("5"), raw_total - sum(
+    # Retain precision for audit, but make every eligibility decision on visible stars.
+    raw_score = max(Decimal("0"), min(Decimal("5"), raw_total - sum(
         (item["points"] for item in deductions), Decimal("0.0")
-    ))) * 2
-    total = calculate_star_total((item["score"] for item in score_breakdown.values()),
-                                 (item["points"] for item in deductions))
+    )))
+    level_limit = None
+    if gap and raw_score > LEVEL_LIMIT:
+        level_limit = {**gap, "before": float(raw_score), "maximum": float(LEVEL_LIMIT)}
+        raw_score = LEVEL_LIMIT
+    score_limit = None
+    limit = _score_limit(critical_requirements, uncertain) if prompt_version >= 13 else None
+    if limit and raw_score > limit[0]:
+        maximum, code, explanation = limit
+        score_limit = {"before": float(raw_score), "maximum": float(maximum),
+                       "code": code, "explanation": explanation}
+        raw_score = maximum
+    total = rounded_star_score(raw_score)
     return {
         "score": total,
-        "threshold_score": threshold_score,
+        "raw_score": raw_score,
+        "level_limit": level_limit,
+        "score_limit": score_limit,
         "score_breakdown": score_breakdown,
         "critical_requirements": critical_requirements,
         "deductions": deductions,
         "reasons": _string_list(payload.get("reasons"), "razones"),
-        "gaps": _string_list(payload.get("gaps"), "brechas"),
+        "gaps": gaps,
     }
 
 
@@ -180,7 +358,7 @@ def _string_list(value, label):
 
 
 @transaction.atomic
-def save_validated_analysis(analysis, payload: dict):
+def save_validated_analysis(analysis, payload: dict, *, quality_context=None, vacancy_facts=None):
     if analysis.matching_config.rubric_version != RUBRIC_VERSION:
         raise InvalidAnalysisError("analysis.rubric.version_unsupported", "No se pueden guardar análisis con una rúbrica antigua.")
     parameters = analysis.matching_config.parameters or {}
@@ -193,11 +371,12 @@ def save_validated_analysis(analysis, payload: dict):
     result = validate_analysis(
         payload,
         rubric_version=analysis.matching_config.rubric_version,
+        prompt_version=analysis.matching_config.prompt_version,
         critical_deduction=deduction,
+        search_phrases=analysis.profile_revision.search_phrases,
+        vacancy_facts=vacancy_facts if analysis.matching_config.prompt_version >= 9 else None,
     )
-    # Keep the legacy 0–10 column readable by workers from the previous release.
-    # The database-generated score_stars column exposes the new 0–5 result.
-    analysis.score = result["score"] * 2
+    analysis.score = result["raw_score"]
     score_breakdown = {
         key: {
             **item,
@@ -208,6 +387,8 @@ def save_validated_analysis(analysis, payload: dict):
     }
     analysis.score_breakdown = {
         **score_breakdown,
+        **({"level_limit": result["level_limit"]} if result["level_limit"] else {}),
+        **({"score_limit": result["score_limit"]} if result["score_limit"] else {}),
         "critical_requirements": result["critical_requirements"],
         "deductions": [
             {**item, "points": float(item["points"])} for item in result["deductions"]
@@ -216,6 +397,9 @@ def save_validated_analysis(analysis, payload: dict):
     }
     analysis.reasons = result["reasons"]
     analysis.gaps = result["gaps"]
+    if quality_context is not None:
+        analysis.quality_context = quality_context
+    analysis.is_provisional = False
     analysis.error_message = ""
     analysis.status = analysis.Status.COMPLETED
     analysis.completed_at = timezone.now()
@@ -223,11 +407,38 @@ def save_validated_analysis(analysis, payload: dict):
     analysis.processing_started_at = None
     analysis.save(update_fields=[
         "score", "score_breakdown", "reasons", "gaps", "error_message", "status",
-        "organization_status", "processing_started_at", "completed_at", "updated_at",
+        "organization_status", "processing_started_at", "completed_at", "updated_at", "is_provisional",
+        *( ["quality_context"] if quality_context is not None else [] ),
     ])
     from dashboard.services import apply_discovery_score_threshold
 
-    apply_discovery_score_threshold(analysis.profile, analysis.vacancy, result["threshold_score"])
+    apply_discovery_score_threshold(analysis.profile, analysis.vacancy, result["score"])
+    return analysis
+
+
+@transaction.atomic
+def save_provisional_analysis(analysis, quality_context):
+    """Persist a neutral three-star result when the listing lacks job evidence."""
+    analysis.score = Decimal("3.0")
+    analysis.score_breakdown = {}
+    analysis.reasons = ["La publicación no contiene suficiente información laboral para evaluar el ajuste."]
+    analysis.gaps = ["Revisa funciones y requisitos con la empresa antes de decidir."]
+    analysis.quality_context = quality_context
+    analysis.is_provisional = True
+    analysis.error_message = ""
+    analysis.status = analysis.Status.COMPLETED
+    analysis.completed_at = timezone.now()
+    analysis.organization_status = analysis.OrganizationStatus.DEFERRED
+    analysis.processing_started_at = None
+    analysis.save(update_fields=[
+        "score", "score_breakdown", "reasons", "gaps", "quality_context", "is_provisional",
+        "error_message", "status", "organization_status", "processing_started_at", "completed_at", "updated_at",
+    ])
+    from dashboard.services import apply_discovery_score_threshold
+    from dashboard.services import register_recommendation_event
+
+    apply_discovery_score_threshold(analysis.profile, analysis.vacancy, Decimal("3.0"))
+    register_recommendation_event(analysis.profile, analysis.vacancy, source_analysis=analysis)
     return analysis
 
 
@@ -240,3 +451,19 @@ def save_validated_organization(organization, payload: dict):
     organization.save(update_fields=["content", "status", "error_message", "processing_started_at", "updated_at"])
     organization.analyses.update(organization_status="completed")
     return organization
+
+
+
+def validate_title_decisions(decisions, submitted):
+    if not isinstance(decisions, list):
+        return False
+    expected_ids = {item["id"] for item in submitted}
+    valid_decisions = all(
+        isinstance(item, dict) and set(item) == {"id", "classification"}
+        and isinstance(item["id"], str) and item["id"] in expected_ids
+        and isinstance(item["classification"], str)
+        and item["classification"] in {"compatible", "uncertain", "clearly_unrelated"}
+        for item in decisions
+    )
+    ids = [item["id"] for item in decisions] if valid_decisions else []
+    return valid_decisions and len(ids) == len(expected_ids) and set(ids) == expected_ids

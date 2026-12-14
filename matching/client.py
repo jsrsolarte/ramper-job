@@ -11,6 +11,7 @@ from urllib.parse import urljoin
 import requests
 from django.conf import settings
 
+from .gateway import OmniRouteError, admission, can_fallback, choose_route, primary_route, retry_after
 from .models import RUBRIC_CRITERIA, RUBRIC_STATUSES, RUBRIC_VERSION
 from .json_response import (
     ModelJSONParseError,
@@ -31,32 +32,13 @@ JSON_OUTPUT_INSTRUCTION = (
 # max_tokens; that is insufficient for evidence and rubric responses. These
 # ceilings bound cost without requiring every provider to use the full budget.
 OUTPUT_TOKEN_LIMITS = {
-    "scoring": 2048,
+    "scoring": 4096,
     "organization": 2048,
-    "profile_evidence": 2048,
+    "profile_evidence": 4096,
     "keywords": 512,
     "title_preselection": 2048,
 }
 DEFAULT_OUTPUT_TOKEN_LIMIT = 2048
-
-
-class OmniRouteError(Exception):
-    """The configured model gateway could not return a usable response."""
-
-    def __init__(self, message, *, category="omniroute.error", repair_duration_ms=0,
-                 repair_input_tokens=None, repair_output_tokens=None, call_duration_ms=0,
-                 input_tokens=None, output_tokens=None, repair_attempted=False,
-                 format_action="direct"):
-        super().__init__(message)
-        self.category = category
-        self.repair_duration_ms = repair_duration_ms
-        self.repair_input_tokens = repair_input_tokens
-        self.repair_output_tokens = repair_output_tokens
-        self.call_duration_ms = call_duration_ms
-        self.input_tokens = input_tokens
-        self.output_tokens = output_tokens
-        self.repair_attempted = repair_attempted
-        self.format_action = format_action
 
 
 @dataclass(frozen=True)
@@ -74,11 +56,37 @@ class ModelCallResult:
 
 def request_model_analysis(
     *, profile_evidence: list[dict], search_phrases: list[str], locations: list[str], remote_ok: bool,
-    vacancy: dict, prompt: str, parameters: dict, rubric_version: int = RUBRIC_VERSION
+    vacancy: dict, prompt: str, parameters: dict, rubric_version: int = RUBRIC_VERSION,
+    check_level=False,
 ):
     if rubric_version != RUBRIC_VERSION:
         raise ValueError("Solo se admiten solicitudes con la rúbrica vigente.")
     criteria = RUBRIC_CRITERIA
+    schema = _analysis_json_schema(rubric_version)
+    if check_level:
+        schema["name"] += "_level"
+        schema["schema"]["properties"]["level_gap"] = {
+            "type": "object", "additionalProperties": False,
+            "properties": {
+                "target": {"type": "string", "maxLength": 240},
+                "duty": {"type": "string", "maxLength": 240},
+            },
+            "required": ["target", "duty"],
+        }
+        schema["schema"]["required"].append("level_gap")
+        title = str(vacancy.get("title") or "").strip().casefold()
+        selected = next((phrase for phrase in search_phrases if phrase.strip().casefold() == title), None)
+        if title and selected:
+            # Keep the original profile intact. Other titles are alternative searches.
+            search_phrases = [selected]
+            prompt += (
+                "\n\nEl título coincide exactamente con una meta elegida. No penalices el nivel, "
+                "la supervisión ni una trayectoria superior en ningún criterio. Usa alignment=1 "
+                "con status cumple salvo conflicto funcional concreto. Explica cualquier carencia "
+                "real sin inferir falta de interés por el cargo. La persona acepta el nivel ofertado. "
+                "No menciones rangos previos en gaps. Si no hay brechas devuelve gaps vacío. "
+                "Responde en español."
+            )
     return _request_model_json(
         prompt=prompt,
         input_data={
@@ -87,6 +95,7 @@ def request_model_analysis(
             "vacancy": vacancy,
             "matching_parameters": parameters,
             "response_format": {
+                **({"level_gap": {"target": "", "duty": ""}} if check_level else {}),
                 "score_breakdown": {
                     key: {
                         "score": 0,
@@ -106,7 +115,7 @@ def request_model_analysis(
             },
         },
         temperature=float(parameters.get("temperature", 0.1)),
-        json_schema=_analysis_json_schema(rubric_version),
+        json_schema=schema,
         stage="scoring",
     )
 
@@ -151,32 +160,28 @@ def request_model_keywords(
 
 
 def request_model_profile_artifacts(
-    *, profile_text: str, search_phrases: list[str], locations: list[str], remote_ok: bool,
-    prompt: str, parameters: dict,
+    *, fragments: list[str], search_phrases: list[str], locations: list[str], remote_ok: bool,
+    prompt: str, parameters: dict, require_facts=False,
 ):
     """Extract source-grounded employment facts and search terms in one CV read."""
     return _request_model_json(
         prompt=prompt,
         input_data={
-            "cv": profile_text,
+            "fragments": dict(enumerate(fragments, 1)),
             "search_phrases": search_phrases,
             "locations": locations,
             "remote_ok": remote_ok,
             "response_format": {
                 "facts": [{
                     "category": "experience | skill | achievement | education | certification",
-                    "statement": "concise employment fact grounded in the CV",
-                    "source_excerpt": "verbatim excerpt copied from the CV",
-                    "normalized_terms": ["terms explicitly supported by the excerpt"],
-                    "period": "dates copied from the excerpt, or empty",
-                    "metrics": "scope or metrics copied from the excerpt, or empty",
+                    "source_id": "integer key of the fragment",
                 }],
                 "keywords": ["up to five additional CV-backed search terms"],
             },
         },
         temperature=float(parameters.get("temperature", 0.1)),
         json_schema=_profile_artifacts_json_schema(),
-        stage="profile_evidence",
+        stage="profile_evidence", require_facts=require_facts,
     )
 
 
@@ -188,25 +193,18 @@ def _profile_artifacts_json_schema():
                 "type": "string",
                 "enum": ["experience", "skill", "achievement", "education", "certification"],
             },
-            "statement": {"type": "string", "minLength": 1, "maxLength": 360},
-            "source_excerpt": {"type": "string", "minLength": 1, "maxLength": 600},
-            "normalized_terms": {
-                "type": "array", "maxItems": 20,
-                "items": {"type": "string", "minLength": 1, "maxLength": 100},
-            },
-            "period": {"type": "string", "maxLength": 100},
-            "metrics": {"type": "string", "maxLength": 160},
+            "source_id": {"type": "integer", "minimum": 1},
         },
-        "required": ["category", "statement", "source_excerpt", "normalized_terms", "period", "metrics"],
+        "required": ["category", "source_id"],
         "additionalProperties": False,
     }
     return {
-        "name": "profile_evidence_and_search_terms_v1",
+        "name": "profile_evidence_and_search_terms_v2",
         "strict": True,
         "schema": {
             "type": "object",
             "properties": {
-                "facts": {"type": "array", "maxItems": 80, "items": fact},
+                "facts": {"type": "array", "maxItems": 24, "items": fact},
                 "keywords": {
                     "type": "array", "maxItems": 5,
                     "items": {"type": "string", "minLength": 1, "maxLength": 100},
@@ -348,9 +346,74 @@ def _organization_json_schema():
     }
 
 
-def _request_model_json(*, prompt: str, input_data: dict, temperature: float, json_schema=None, stage="unknown"):
+def _request_model_json(*, prompt: str, input_data: dict, temperature: float, json_schema=None, stage="unknown", require_facts=False):
+    operation_id = uuid.uuid4()
+    request = dict(prompt=prompt, input_data=input_data, temperature=temperature,
+                   json_schema=json_schema, stage=stage, operation_id=operation_id)
+    if not settings.OMNIROUTE_BASE_URL.strip():
+        raise OmniRouteError("Falta configurar OmniRoute.", category="configuration")
+    if not (settings.OMNIROUTE_PRIMARY_POOL or settings.OMNIROUTE_BACKUP_MODEL):
+        return _request_route(model=choose_route(stage), **request)
+
+    request["require_facts"] = require_facts
+    primary = primary_route(stage)
+    if primary:
+        try:
+            return _validated_attempt(model=primary, kind="initial", **request)
+        except OmniRouteError as exc:
+            if not can_fallback(stage, primary, exc):
+                raise
+    try:
+        return _validated_attempt(model=settings.OMNIROUTE_BACKUP_MODEL, kind="backup", **request)
+    except OmniRouteError as exc:
+        # A failed backup ends this operation, including Celery and CV split retries.
+        exc.exhausted = True
+        raise
+
+
+def _validated_attempt(*, require_facts, **request):
+    from .schemas import InvalidAnalysisError, InvalidSearchKeywordsError
+    result = _request_route(bounded=True, **request)
+    try:
+        _validate_content(request["stage"], result.content, request["input_data"])
+        if require_facts and not result.content["facts"]:
+            raise InvalidSearchKeywordsError("No hay evidencia de la revisión.")
+    except (InvalidAnalysisError, InvalidSearchKeywordsError) as exc:
+        mark_model_validation(result, valid=False)
+        raise OmniRouteError("Respuesta fuera del contrato de la etapa.",
+                             category="validation.invalid") from exc
+    mark_model_validation(result, valid=True)
+    return result
+
+
+def _validate_content(stage, content, data):
+    from .schemas import (InvalidAnalysisError, validate_analysis, validate_organization,
+                          validate_search_keywords, validate_title_decisions)
+    if stage == "profile_evidence":
+        from .evidence import validate_profile_artifacts
+        validate_profile_artifacts(content, list(data["fragments"].values()))
+    elif stage == "scoring":
+        rubric = data["matching_parameters"].get("rubric") or {}
+        result = validate_analysis(
+            content, search_phrases=data["search_phrases"],
+            vacancy_facts=data["vacancy"] if "level_gap" in data["response_format"] else None,
+            critical_deduction=rubric.get("critical_requirement_deduction"),
+        )
+        if "level_gap" in data["response_format"]:
+            from .schemas import validate_explicit_target
+            validate_explicit_target(result, data["search_phrases"], data["vacancy"])
+    elif stage == "organization":
+        validate_organization(content)
+    elif stage == "keywords":
+        validate_search_keywords(content)
+    elif stage == "title_preselection":
+        if not validate_title_decisions(content.get("decisions"), data["vacancies"]):
+            raise InvalidAnalysisError("analysis.titles.invalid", "Clasificación de títulos inválida.")
+
+
+def _request_route(*, model, prompt, input_data, temperature, json_schema, stage,
+                   operation_id, kind="initial", bounded=False):
     base_url = settings.OMNIROUTE_BASE_URL.strip()
-    model = settings.OMNIROUTE_MODEL.strip()
     if not base_url or not model:
         logger.error("omniroute_request_failed category=configuration")
         raise OmniRouteError("Falta configurar OMNIROUTE_BASE_URL u OMNIROUTE_MODEL.", category="configuration")
@@ -369,17 +432,18 @@ def _request_model_json(*, prompt: str, input_data: dict, temperature: float, js
         ],
         "temperature": temperature,
     }
+    if stage in {"profile_evidence", "scoring", "organization"}:
+        payload["reasoning"] = {"effort": "minimal"}
     if json_schema is not None:
         payload["response_format"] = {"type": "json_schema", "json_schema": json_schema}
     headers = {"Content-Type": "application/json"}
     if settings.OMNIROUTE_API_KEY:
         headers["Authorization"] = f"Bearer {settings.OMNIROUTE_API_KEY}"
     call_started = perf_counter()
-    operation_id = uuid.uuid4()
     try:
-        response, call_id = _observed_post(endpoint, payload, headers, operation_id, stage, "initial")
+        response, call_id = _observed_post(endpoint, payload, headers, operation_id, stage, kind)
     except OmniRouteError as exc:
-        if json_schema is None or exc.category != "omniroute.structured_output_unsupported":
+        if bounded or json_schema is None or exc.category != "omniroute.structured_output_unsupported":
             raise
         logger.info("omniroute_structured_output_fallback stage=completion reason=unsupported")
         compatible_payload = {key: value for key, value in payload.items() if key != "response_format"}
@@ -396,12 +460,11 @@ def _request_model_json(*, prompt: str, input_data: dict, temperature: float, js
     _update_http_call(call_id, **_verified_provenance(response, body, model))
     try:
         choice = body["choices"][0]
-        content = choice["message"]["content"]
     except (KeyError, IndexError, TypeError):
         _update_http_call(call_id, validation_outcome="format_error", error_category="omniroute.invalid_shape")
         logger.warning("omniroute_request_failed category=invalid_shape")
         raise OmniRouteError("OmniRoute devolvió una respuesta incompleta.", category="omniroute.invalid_shape") from None
-    if not isinstance(content, (str, dict)):
+    if not isinstance(choice, dict):
         _update_http_call(call_id, validation_outcome="format_error", error_category="omniroute.invalid_shape")
         logger.warning("omniroute_request_failed category=invalid_shape")
         raise OmniRouteError("OmniRoute devolvió una respuesta incompleta.", category="omniroute.invalid_shape")
@@ -410,6 +473,7 @@ def _request_model_json(*, prompt: str, input_data: dict, temperature: float, js
     input_tokens = _positive_int_or_none(usage.get("prompt_tokens", usage.get("input_tokens")))
     output_tokens = _positive_int_or_none(usage.get("completion_tokens", usage.get("output_tokens")))
     _update_http_call(call_id, input_tokens=input_tokens, output_tokens=output_tokens,
+                      reasoning_tokens=_reasoning_tokens(usage),
                       finish_reason=_safe_finish_reason(choice.get("finish_reason")))
     if choice.get("finish_reason") == "length":
         _update_http_call(call_id, validation_outcome="format_error", error_category="omniroute.truncated")
@@ -417,6 +481,14 @@ def _request_model_json(*, prompt: str, input_data: dict, temperature: float, js
             "OmniRoute devolvió una respuesta truncada.", category="omniroute.truncated",
             call_duration_ms=_duration_ms(call_started), input_tokens=input_tokens, output_tokens=output_tokens,
         )
+    try:
+        content = choice["message"]["content"]
+    except (KeyError, TypeError):
+        content = None
+    if not isinstance(content, (str, dict)):
+        _update_http_call(call_id, validation_outcome="format_error", error_category="omniroute.invalid_shape")
+        logger.warning("omniroute_request_failed category=invalid_shape")
+        raise OmniRouteError("OmniRoute devolvió una respuesta incompleta.", category="omniroute.invalid_shape")
     try:
         parsed_content, format_action = parse_model_json_object_with_action(content)
     except ModelJSONParseError as exc:
@@ -430,6 +502,8 @@ def _request_model_json(*, prompt: str, input_data: dict, temperature: float, js
                     call_duration_ms=_duration_ms(call_started), format_action="local_repair",
                     http_call_id=call_id,
                 )
+            if bounded:
+                raise OmniRouteError("Formato JSON inválido.", category=exc.category) from None
             return _repair_model_json(
                 endpoint=endpoint, model=model, headers=headers,
                 original=exc.repair_candidate, schema=json_schema,
@@ -470,6 +544,8 @@ def _repair_model_json(*, endpoint, model, headers, original, schema, input_toke
         "temperature": 0,
         "response_format": {"type": "json_schema", "json_schema": schema},
     }
+    if stage in {"profile_evidence", "scoring", "organization"}:
+        payload["reasoning"] = {"effort": "minimal"}
     try:
         try:
             response, call_id = _observed_post(endpoint, payload, headers, operation_id, stage, "repair")
@@ -482,13 +558,16 @@ def _repair_model_json(*, endpoint, model, headers, original, schema, input_toke
         body = response.json()
         _update_http_call(call_id, **_verified_provenance(response, body, model))
         choice = body["choices"][0]
-        content = choice["message"]["content"]
         usage = body.get("usage") if isinstance(body, dict) else None
         usage = usage if isinstance(usage, dict) else {}
         repair_input_tokens = _positive_int_or_none(usage.get("prompt_tokens", usage.get("input_tokens")))
         repair_output_tokens = _positive_int_or_none(usage.get("completion_tokens", usage.get("output_tokens")))
         _update_http_call(call_id, input_tokens=repair_input_tokens, output_tokens=repair_output_tokens,
+                          reasoning_tokens=_reasoning_tokens(usage),
                           finish_reason=_safe_finish_reason(choice.get("finish_reason")))
+        if choice.get("finish_reason") == "length":
+            raise ModelJSONParseError("omniroute.truncated")
+        content = choice["message"]["content"]
         if not isinstance(content, (str, dict)):
             raise ModelJSONParseError("omniroute.invalid_shape")
         repaired, _action = parse_model_json_object_with_action(content)
@@ -540,6 +619,8 @@ def _duration_ms(started):
 
 def _safe_model_name(value):
     # Configuration and provider fields are untrusted: never persist arbitrary text.
+    if isinstance(value, str) and re.fullmatch(r"cf/@cf/[a-zA-Z0-9_./-]{1,121}", value):
+        return value
     return value if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_.:/-]{1,128}", value) else ""
 
 
@@ -639,10 +720,16 @@ def mark_model_validation(result, *, valid):
 
 
 def _observed_post(endpoint, payload, headers, operation_id, stage, kind):
+    with admission(payload["model"]):
+        return _record_post(endpoint, payload, headers, operation_id, stage, kind)
+
+
+def _record_post(endpoint, payload, headers, operation_id, stage, kind):
     started = perf_counter()
     fields = {
         "operation_id": operation_id, "stage": stage, "kind": kind,
         "requested_model": _safe_model_name(payload.get("model")),
+        "requested_output_tokens": payload.get("max_tokens"),
     }
     try:
         response = _post_completion(endpoint, payload, headers)
@@ -676,13 +763,19 @@ def _post_completion(endpoint, payload, headers):
             if category == "omniroute.model_unsupported"
             else "OmniRoute rechazó la solicitud."
         )
-        raise OmniRouteError(message, category=category) from None
+        wait = retry_after(getattr(exc.response, "headers", {}).get("Retry-After"))
+        raise OmniRouteError(message, category=category, retry_after=wait) from None
     except requests.ConnectionError:
         logger.warning("omniroute_request_failed category=connection")
         raise OmniRouteError("No fue posible conectar con OmniRoute.", category="omniroute.connection") from None
     except requests.RequestException:
         logger.warning("omniroute_request_failed category=request_error")
         raise OmniRouteError("No fue posible completar la solicitud a OmniRoute.", category="omniroute.request") from None
+
+
+def _reasoning_tokens(usage):
+    details = usage.get("completion_tokens_details")
+    return _positive_int_or_none(details.get("reasoning_tokens")) if isinstance(details, dict) else None
 
 
 def _positive_int_or_none(value):

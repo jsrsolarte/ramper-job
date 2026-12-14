@@ -70,7 +70,7 @@ class ProfileSearchTermsModelTests(TestCase):
     @patch("matching.evidence.request_model_keywords")
     def test_existing_terms_are_reused_for_same_revision_and_config(self, keywords, extraction):
         ProfileEvidence.objects.create(
-            profile_revision=self.revision, extractor_version=1,
+            profile_revision=self.revision, extractor_version=3,
             source_sha256="a" * 64, facts=[],
         )
         ProfileSearchTerms.objects.create(
@@ -85,12 +85,12 @@ class ProfileSearchTermsModelTests(TestCase):
         keywords.assert_not_called()
         extraction.assert_not_called()
 
-    @patch("matching.evidence.extract_revision_text", side_effect=["CV de procesos", "CV actualizado"])
+    @patch("matching.evidence.extract_revision_text", side_effect=["CV de procesos", "SQL\nCV actualizado"])
     @patch("matching.evidence.request_model_profile_artifacts")
     @patch("matching.evidence.request_model_keywords", return_value={"keywords": ["mejora continua"]})
     def test_new_revision_extracts_once_and_new_config_reuses_its_evidence(self, keywords, extract_artifacts, extract_cv):
         extract_artifacts.return_value = ModelCallResult(
-            content={"facts": [], "keywords": ["procesos"]}, input_tokens=30, output_tokens=10,
+            content={"facts": [{"source_id": 1, "category": "skill"}], "keywords": ["procesos"]}, input_tokens=30, output_tokens=10,
         )
         get_profile_search_terms(self.revision, self.config)
         updated_revision = ProfileRevision.objects.create(

@@ -11,10 +11,14 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
 from jobs.models import Vacancy
+from matching.gateway import retry_delay, should_retry
 from matching.client import OmniRouteError, mark_model_validation, request_model_analysis, request_model_organization
 from matching.models import AICallAttempt, AnalysisSourceQuery, PROMPT_VERSION, RUBRIC_VERSION, MatchingConfig, ProfileVacancyDiscovery, VacancyAnalysis, VacancyOrganization
-from matching.schemas import InvalidAnalysisError, save_validated_analysis, save_validated_organization
-from matching.services import get_active_matching_config, rubric_prompt
+from matching.schemas import InvalidAnalysisError, save_provisional_analysis, save_validated_analysis, save_validated_organization
+from matching.services import (
+    EXPLICIT_TARGET_INSTRUCTION, LEVEL_CERTAINTY_INSTRUCTION, LIMITS_INSTRUCTION,
+    ROLE_SCOPE_INSTRUCTION, get_active_matching_config, rubric_prompt,
+)
 from matching.evidence import (
     PROFILE_EVIDENCE_ANALYSIS_INSTRUCTION,
     ensure_profile_artifacts,
@@ -281,20 +285,15 @@ def analyze_vacancy_for_profile(self, analysis_id):
         task_id=self.request.id or "",
     )
     try:
+        quality_data = _vacancy_facts(analysis.vacancy)
+        vacancy_data = {**quality_data["facts"], "source": analysis.vacancy.source, "quality": quality_data["quality"]}
+        if not quality_data["quality"]["essential_content_sufficient"]:
+            save_provisional_analysis(analysis, quality_data["quality"])
+            finish_run(run, status=OperationalRun.Status.SUCCEEDED, item_count=1)
+            return analysis.pk
         evidence_record, _search_terms = ensure_profile_artifacts(
             analysis.profile_revision, analysis.matching_config,
         )
-        vacancy_data = {
-            "source": analysis.vacancy.source,
-            "title": analysis.vacancy.title,
-            "company": analysis.vacancy.company,
-            "location": analysis.vacancy.location,
-            "description": analysis.vacancy.description,
-            "salary": analysis.vacancy.salary,
-            "contract_type": analysis.vacancy.contract_type,
-            "details": (analysis.vacancy.raw_data or {}).get("details", {}),
-            "url": analysis.vacancy.original_url,
-        }
         selected_evidence = select_evidence_for_vacancy(
             evidence_record.facts,
             vacancy_data,
@@ -303,6 +302,15 @@ def analyze_vacancy_for_profile(self, analysis_id):
         analysis_prompt = analysis.matching_config.analysis_prompt
         if PROFILE_EVIDENCE_ANALYSIS_INSTRUCTION not in analysis_prompt:
             analysis_prompt = "\n\n".join((analysis_prompt, PROFILE_EVIDENCE_ANALYSIS_INSTRUCTION))
+        check_level = analysis.matching_config.prompt_version >= 9
+        if check_level and ROLE_SCOPE_INSTRUCTION not in analysis_prompt:
+            analysis_prompt = "\n\n".join((analysis_prompt, ROLE_SCOPE_INSTRUCTION))
+        if analysis.matching_config.prompt_version >= 10 and LEVEL_CERTAINTY_INSTRUCTION not in analysis_prompt:
+            analysis_prompt = "\n\n".join((analysis_prompt, LEVEL_CERTAINTY_INSTRUCTION))
+        if analysis.matching_config.prompt_version >= 11 and EXPLICIT_TARGET_INSTRUCTION not in analysis_prompt:
+            analysis_prompt = "\n\n".join((analysis_prompt, EXPLICIT_TARGET_INSTRUCTION))
+        if analysis.matching_config.prompt_version >= 13 and LIMITS_INSTRUCTION not in analysis_prompt:
+            analysis_prompt = "\n\n".join((analysis_prompt, LIMITS_INSTRUCTION))
         prompt = "\n\n".join(part for part in (
             analysis_prompt,
             rubric_prompt(analysis.matching_config.rubric_version),
@@ -317,8 +325,12 @@ def analyze_vacancy_for_profile(self, analysis_id):
             prompt=prompt,
             parameters=analysis.matching_config.parameters,
             rubric_version=analysis.matching_config.rubric_version,
+            check_level=check_level,
         )
-        save_validated_analysis(analysis, getattr(model_result, "content", model_result))
+        save_validated_analysis(
+            analysis, getattr(model_result, "content", model_result),
+            quality_context=quality_data["quality"], vacancy_facts=vacancy_data,
+        )
         mark_model_validation(model_result, valid=True)
         _record_ai_attempt(
             analysis=analysis, stage=AICallAttempt.Stage.SCORING,
@@ -333,11 +345,12 @@ def analyze_vacancy_for_profile(self, analysis_id):
         )
         queue_organization(analysis)
     except OmniRouteError as exc:
+        will_retry = should_retry(exc, self.request.retries, self.max_retries)
         if "call_started" in locals():
             _record_ai_attempt(
                 analysis=analysis, stage=AICallAttempt.Stage.SCORING,
                 duration_ms=getattr(exc, "call_duration_ms", 0) or _elapsed_ms(call_started),
-                outcome=AICallAttempt.Outcome.RETRYING if self.request.retries < self.max_retries else AICallAttempt.Outcome.FAILED,
+                outcome=AICallAttempt.Outcome.RETRYING if will_retry else AICallAttempt.Outcome.FAILED,
                 error_category=exc.category,
                 input_tokens=getattr(exc, "input_tokens", None),
                 output_tokens=getattr(exc, "output_tokens", None),
@@ -345,10 +358,9 @@ def analyze_vacancy_for_profile(self, analysis_id):
             )
             _record_repair_attempt(
                 analysis=analysis, primary_stage=AICallAttempt.Stage.SCORING, error=exc,
-                outcome=AICallAttempt.Outcome.RETRYING if self.request.retries < self.max_retries else AICallAttempt.Outcome.FAILED,
+                outcome=AICallAttempt.Outcome.RETRYING if will_retry else AICallAttempt.Outcome.FAILED,
             )
-        release_analysis(analysis.pk, error_message=str(exc), update_dispatch=self.request.retries < self.max_retries)
-        will_retry = self.request.retries < self.max_retries
+        release_analysis(analysis.pk, error_message=str(exc), update_dispatch=will_retry)
         finish_run(
             run,
             status=OperationalRun.Status.RETRYING if will_retry else OperationalRun.Status.FAILED,
@@ -361,7 +373,7 @@ def analyze_vacancy_for_profile(self, analysis_id):
             will_retry,
         )
         if will_retry:
-            raise self.retry(exc=exc, countdown=60)
+            raise self.retry(exc=exc, countdown=retry_delay(exc, self.request.retries))
         raise
     except InvalidAnalysisError as exc:
         mark_model_validation(locals().get("model_result"), valid=False)
@@ -421,12 +433,17 @@ def reprocess_analysis(previous_analysis: VacancyAnalysis):
 
 
 def _vacancy_organization_payload(vacancy):
-    details = (vacancy.raw_data or {}).get("details", {})
-    return {
-        "source": vacancy.source, "title": vacancy.title, "company": vacancy.company,
-        "location": vacancy.location, "description": vacancy.description, "salary": vacancy.salary,
-        "contract_type": vacancy.contract_type, "details": details, "url": vacancy.original_url,
-    }
+    data = _vacancy_facts(vacancy)
+    return {**data["facts"], "source": vacancy.source, "quality": data["quality"]}
+
+
+def _vacancy_facts(vacancy):
+    from jobs.quality import EXTRACTOR_VERSION, build_vacancy_facts
+
+    saved = vacancy.quality_facts if isinstance(vacancy.quality_facts, dict) else {}
+    if saved.get("quality", {}).get("extractor_version") == EXTRACTOR_VERSION:
+        return saved
+    return build_vacancy_facts(vacancy)
 
 
 def _vacancy_content_hash(vacancy):
@@ -482,14 +499,14 @@ def queue_organization(analysis):
     analysis = VacancyAnalysis.objects.select_for_update().select_related(
         "vacancy", "matching_config", "profile"
     ).get(pk=analysis.pk)
-    if analysis.status != VacancyAnalysis.Status.COMPLETED or analysis.score is None:
+    if analysis.status != VacancyAnalysis.Status.COMPLETED or analysis.score_stars is None:
         return None
     discovery, _ = ProfileVacancyDiscovery.objects.select_for_update().get_or_create(
         profile=analysis.profile,
         vacancy=analysis.vacancy,
         defaults={"auto_discard_threshold": analysis.profile.min_score or 0},
     )
-    if discovery.auto_discard_threshold > 0 and analysis.score < discovery.auto_discard_threshold:
+    if discovery.auto_discard_threshold > 0 and analysis.score_stars < discovery.auto_discard_threshold:
         analysis.organization_status = VacancyAnalysis.OrganizationStatus.DEFERRED
         analysis.save(update_fields=["organization_status", "updated_at"])
         return None
@@ -572,7 +589,7 @@ def organize_vacancy(self, organization_id):
             organization=organization, primary_stage=AICallAttempt.Stage.ORGANIZATION, result=result,
         )
     except OmniRouteError as exc:
-        will_retry = self.request.retries < self.max_retries
+        will_retry = should_retry(exc, self.request.retries, self.max_retries)
         _record_ai_attempt(
             organization=organization, stage=AICallAttempt.Stage.ORGANIZATION,
             duration_ms=getattr(exc, "call_duration_ms", 0) or _elapsed_ms(started),
@@ -593,7 +610,7 @@ def organize_vacancy(self, organization_id):
             organization.analyses.update(organization_status=VacancyAnalysis.OrganizationStatus.FAILED)
         organization.save(update_fields=["processing_started_at", "error_message", "status", "updated_at"])
         if will_retry:
-            raise self.retry(exc=exc, countdown=60)
+            raise self.retry(exc=exc, countdown=retry_delay(exc, self.request.retries))
         raise
     except (InvalidAnalysisError, ValueError) as exc:
         mark_model_validation(locals().get("result"), valid=False)

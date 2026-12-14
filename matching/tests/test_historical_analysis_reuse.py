@@ -35,7 +35,7 @@ class HistoricalAnalysisReuseTests(TestCase):
         completed = VacancyAnalysis.objects.create(
             profile=self.profile, profile_revision=self.old_revision, vacancy=self.vacancy,
             matching_config=self.old_config, status=VacancyAnalysis.Status.COMPLETED,
-            score=8, completed_at=timezone.now(),
+            score=4, completed_at=timezone.now(),
         )
 
         self.assertIsNone(create_analysis(self.profile, self.vacancy, self.current_config, force=True))
@@ -48,7 +48,7 @@ class HistoricalAnalysisReuseTests(TestCase):
     def test_each_profile_gets_its_own_analysis(self):
         VacancyAnalysis.objects.create(
             profile=self.profile, profile_revision=self.old_revision, vacancy=self.vacancy,
-            matching_config=self.old_config, status=VacancyAnalysis.Status.COMPLETED, score=8,
+            matching_config=self.old_config, status=VacancyAnalysis.Status.COMPLETED, score=4,
         )
         other_user = get_user_model().objects.create_user("other-history-owner")
         other = Profile.objects.create(

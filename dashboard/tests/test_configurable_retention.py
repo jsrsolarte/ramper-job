@@ -38,7 +38,7 @@ class ConfigurableRetentionTaskTests(TestCase):
             vacancy=vacancy,
             matching_config=self.config,
             status=VacancyAnalysis.Status.COMPLETED,
-            score=8,
+            score=4,
             score_breakdown={"skills": {"score": 4}},
             completed_at=timezone.now() - timedelta(days=completed_days_ago),
         )

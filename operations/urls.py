@@ -15,6 +15,7 @@ urlpatterns = [
     path("usuarios/<int:user_id>/restablecer/", views.request_password_reset, name="request_password_reset"),
     path("observabilidad/", views.dashboard, name="dashboard"),
     path("estadisticas/", views.platform_statistics, name="platform_statistics"),
+    path("reportes-calificacion/", views.vacancy_analysis_reports, name="vacancy_analysis_reports"),
     path("parametros/", views.parameters, name="parameters"),
     path("comandos/ejecutar/", views.run_command, name="run_command"),
 ]

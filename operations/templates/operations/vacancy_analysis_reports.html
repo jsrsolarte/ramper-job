@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Reportes de calificación · Administración{% endblock %}
+{% block content %}
+<section class="page-heading">
+  <p class="eyebrow">Administración · calidad</p>
+  <h1>Reportes de calificación</h1>
+  <p class="muted">{{ period_label }} · {{ counts.total }} reporte{{ counts.total|pluralize:"s" }} en el periodo. Los conteos incluyen reportes, no vacantes únicas.</p>
+</section>
+<nav class="filter-row" aria-label="Filtrar reportes">
+  <a href="?period=24h">24 horas</a> · <a href="?period=7d">7 días</a> · <a href="?period=30d">30 días</a>
+  <form method="get"><input type="hidden" name="period" value="{{ period }}"><label>Estado <select name="status"><option value="">Todos</option>{% for value,label in statuses %}<option value="{{ value }}"{% if status == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+    <label>Motivo <select name="reason"><option value="">Todos</option>{% for value,label in reasons %}<option value="{{ value }}"{% if reason == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label><button class="button button-secondary">Filtrar</button></form>
+</nav>
+<section class="panel"><h2>Conteo por estado · {{ period_label }}</h2><ul>{% for item in counts.by_status %}<li>{{ item.label }}: {{ item.count }}</li>{% endfor %}</ul><h2>Conteo por motivo · {{ period_label }}</h2><ul>{% for item in counts.by_reason %}<li>{{ item.label }}: {{ item.count }}</li>{% endfor %}</ul></section>
+<section class="results-list">
+{% for report in reports %}<article class="panel">
+  <p><strong>{{ report.get_reason_display }}</strong> · {{ report.get_status_display }} · <time datetime="{{ report.created_at|date:'c' }}">{{ report.created_at|date:"d/m/Y H:i" }}</time></p>
+  <p>{{ report.profile }} · {{ report.analysis.vacancy.title }} · {% if report.stars_snapshot != None %}{{ report.stars_snapshot|floatformat:1 }} de 5 estrellas{% else %}Sin calificación{% endif %}{% if report.provisional_snapshot %} (provisional){% endif %} · rúbrica v{{ report.rubric_version_snapshot }}</p>
+  {% if report.explanation %}<p>{{ report.explanation|linebreaksbr }}</p>{% endif %}
+  <form method="post">{% csrf_token %}<input type="hidden" name="report_id" value="{{ report.pk }}"><label>Estado <select name="status">{% for value,label in statuses %}<option value="{{ value }}"{% if report.status == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+    <label>Nota interna <textarea name="internal_note" maxlength="1200" rows="2">{{ report.internal_note }}</textarea></label><button class="button button-secondary">Guardar revisión</button></form>
+  {% if report.reviewed_at %}<small>Revisado {{ report.reviewed_at|date:"d/m/Y H:i" }}{% if report.reviewed_by %} por {{ report.reviewed_by }}{% endif %}</small>{% endif %}
+  {% if report.status_events.all %}<details><summary>Historial de estados</summary><ol>{% for event in report.status_events.all %}<li>{% if event.from_status %}{{ event.from_status_label }} → {% endif %}{{ event.to_status_label }} · {{ event.changed_at|date:"d/m/Y H:i" }}{% if event.changed_by %} · {{ event.changed_by }}{% endif %}</li>{% endfor %}</ol></details>{% endif %}
+</article>{% empty %}<section class="panel"><p>No hay reportes para este periodo y filtros.</p></section>{% endfor %}
+</section>
+{% endblock %}

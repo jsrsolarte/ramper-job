@@ -164,6 +164,7 @@ class ScheduleViewIntegrationTests(TestCase):
         self.assertEqual((change.new_starts_at.hour, change.new_ends_at.hour), (22, 6))
 
     def test_applicant_and_admin_views_share_the_estimate_after_interval_change(self):
+        AutomaticSearchSchedule.objects.create(pk=1, enabled=False)
         applicant = get_user_model().objects.create_user("schedule-applicant", password="strong-pass")
         admin = get_user_model().objects.create_superuser("schedule-admin", password="strong-pass")
         last_started_at = timezone.make_aware(datetime(2026, 11, 12, 14, 0))

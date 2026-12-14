@@ -66,7 +66,7 @@ class RecommendationEventRegistrationTests(TransactionTestCase):
             vacancy=vacancy,
             matching_config=self.config,
             status=VacancyAnalysis.Status.COMPLETED,
-            score="8.0",
+            score="4.0",
             score_breakdown={"skills": {"score": 2.0, "status": "cumple", "evidence": "SQL"}},
             completed_at=completed_at or timezone.now(),
         )

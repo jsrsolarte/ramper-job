@@ -63,7 +63,7 @@ class VacancyFollowUpActionTests(TestCase):
             vacancy=self.vacancy,
             matching_config=self.config,
             status=VacancyAnalysis.Status.COMPLETED,
-            score=8,
+            score=4,
             score_breakdown={"skills": {"score": 4}},
         )
 
@@ -169,7 +169,7 @@ class VacancyFollowUpActionTests(TestCase):
             vacancy=self.vacancy,
             matching_config=new_config,
             status=VacancyAnalysis.Status.COMPLETED,
-            score=9,
+            score=4.5,
             score_breakdown={"skills": {"score": 4}},
         )
         self.client.force_login(self.user)
@@ -205,7 +205,7 @@ class VacancyFollowUpActionTests(TestCase):
             vacancy=self.vacancy,
             matching_config=updated_config,
             status=VacancyAnalysis.Status.COMPLETED,
-            score=9,
+            score=4.5,
             score_breakdown={"skills": {"score": 4}},
         )
         self.client.force_login(self.user)
@@ -233,7 +233,7 @@ class VacancyFollowUpActionTests(TestCase):
             vacancy=self.vacancy,
             matching_config=self.config,
             status=VacancyAnalysis.Status.COMPLETED,
-            score=8,
+            score=4,
             score_breakdown={"skills": {"score": 4}},
         )
         self.client.force_login(self.other_user)
@@ -250,7 +250,7 @@ class VacancyFollowUpActionTests(TestCase):
             vacancy=self.vacancy,
             matching_config=self.config,
             status=VacancyAnalysis.Status.COMPLETED,
-            score=7,
+            score=3.5,
             score_breakdown={"skills": {"score": 3}},
         )
         self.client.force_login(self.user)
@@ -292,7 +292,7 @@ class VacancyFollowUpActionTests(TestCase):
         self.assertNotContains(response, "Descartadas")
 
     def test_recommendations_are_sorted_by_full_decimal_score(self):
-        self.profile.min_score = 8
+        self.profile.min_score = 4
         self.profile.save(update_fields=["min_score"])
         vacancies = []
         for index, score in enumerate((Decimal("8.2"), Decimal("8.9"), Decimal("8.5"))):
@@ -308,7 +308,7 @@ class VacancyFollowUpActionTests(TestCase):
                 vacancy=vacancy,
                 matching_config=self.config,
                 status=VacancyAnalysis.Status.COMPLETED,
-                score=score,
+                score=score / 2,
                 score_breakdown={"skills": {"score": 4}},
             )
         VacancyFollowUp.objects.create(
@@ -326,7 +326,7 @@ class VacancyFollowUpActionTests(TestCase):
         )
 
     def test_follow_up_stages_sort_by_state_date_and_ignore_profile_minimum(self):
-        self.profile.min_score = 9
+        self.profile.min_score = 4.5
         self.profile.save(update_fields=["min_score"])
         old_vacancy = Vacancy.objects.create(
             source="elempleo_co", title="Aplicada antes", original_url="https://jobs.example.test/applied-old"
@@ -344,7 +344,7 @@ class VacancyFollowUpActionTests(TestCase):
                 vacancy=vacancy,
                 matching_config=self.config,
                 status=VacancyAnalysis.Status.COMPLETED,
-                score=score,
+                score=score / 2,
                 score_breakdown={"skills": {"score": 4}},
             )
             VacancyFollowUp.objects.create(
@@ -390,7 +390,7 @@ class VacancyFollowUpActionTests(TestCase):
                 vacancy=vacancy,
                 matching_config=self.config,
                 status=VacancyAnalysis.Status.COMPLETED,
-                score=8,
+                score=4,
                 score_breakdown={"skills": {"score": 4}},
             )
             VacancyFollowUp.objects.create(
@@ -446,7 +446,7 @@ class VacancyFollowUpActionTests(TestCase):
             vacancy=other_vacancy,
             matching_config=self.config,
             status=VacancyAnalysis.Status.COMPLETED,
-            score=8,
+            score=4,
             score_breakdown={"skills": {"score": 4}},
         )
         self.client.force_login(self.user)
@@ -469,7 +469,7 @@ class VacancyFollowUpActionTests(TestCase):
         self.assertRedirects(response, "/?state=interview", fetch_redirect_response=False)
         self.analysis.refresh_from_db()
         self.assertEqual(self.analysis.status, VacancyAnalysis.Status.COMPLETED)
-        self.assertEqual(self.analysis.score, 8)
+        self.assertEqual(self.analysis.score, 4)
         follow_up = VacancyFollowUp.objects.get(profile=self.profile, vacancy=self.vacancy)
         self.assertEqual(follow_up.status, VacancyFollowUp.Status.INTERVIEW)
 
@@ -486,7 +486,7 @@ class VacancyFollowUpActionTests(TestCase):
             vacancy=self.vacancy,
             matching_config=reprocessed_config,
             status=VacancyAnalysis.Status.COMPLETED,
-            score=9,
+            score=4.5,
             score_breakdown={"skills": {"score": 4}},
         )
 

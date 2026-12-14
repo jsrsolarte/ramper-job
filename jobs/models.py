@@ -28,6 +28,7 @@ class Vacancy(models.Model):
     details_confirmed_at = models.DateTimeField(null=True, blank=True)
     published_at = models.DateTimeField(blank=True, null=True)
     raw_data = models.JSONField(default=dict, blank=True)
+    quality_facts = models.JSONField(default=dict, blank=True)
     availability_status = models.CharField(
         max_length=8,
         choices=AvailabilityStatus.choices,

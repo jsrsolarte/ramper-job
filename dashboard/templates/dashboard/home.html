@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load vacancy_links %}
 {% block title %}Mis vacantes · Jobs{% endblock %}
 {% block content %}
 <section class="hero" data-tour="dashboard-content">
@@ -68,9 +69,11 @@
       <article class="vacancy-card panel">
         <div class="card-topline">
           <span class="company-name">{{ analysis.vacancy.company|default:analysis.vacancy.source }}</span>
-          <span class="score" role="img" aria-label="Compatibilidad: {{ analysis.score|floatformat:1 }} de 10. Equivalente visual: {{ analysis.score_star_label }} de 5 estrellas"><span class="score-stars" style="--score-fill: {{ analysis.score_star_percent }}%;" aria-hidden="true">★★★★★</span></span>
+          <span class="score" role="img" aria-label="Compatibilidad: {{ analysis.score_star_label }} de 5 estrellas"><span class="score-stars" style="--score-fill: {{ analysis.score_star_percent }}%;" aria-hidden="true">★★★★★</span></span>
         </div>
         <h2>{{ analysis.vacancy.title }}</h2>
+        {% if analysis.is_provisional %}<p class="notice notice-warning" role="status">Calificación provisional · 3 estrellas. La publicación no aporta funciones o requisitos suficientes para valorar el ajuste.</p>{% endif %}
+        {% if analysis.location_coverage_unconfirmed %}<p class="notice notice-warning" role="status">La publicación no confirma la modalidad o desde qué ubicaciones se puede trabajar. Revisa esa condición con la empresa.</p>{% endif %}
         {% if analysis.organization_status == 'pending' %}<p class="notice">Puntaje calculado. Estamos organizando los detalles de la vacante.</p>{% elif analysis.organization_status == 'completed' %}<p class="vacancy-organized-status">Detalles de la vacante organizados</p>{% elif analysis.organization_status == 'failed' %}<p class="notice notice-warning">El puntaje está disponible; no se pudieron organizar los detalles de la vacante.</p>{% endif %}
         <p class="vacancy-timing">
           {% if analysis.published_age %}<time class="vacancy-published" datetime="{{ analysis.vacancy.published_at|date:'c' }}" aria-label="Publicada {{ analysis.publication_absolute }}">Publicada {{ analysis.published_age }}</time>{% elif analysis.vacancy.raw_data.publication_label %}<span class="vacancy-published">Publicada {{ analysis.vacancy.raw_data.publication_label }}</span>{% endif %}
@@ -89,7 +92,12 @@
           <details class="match-details" data-tour="vacancy-details">
             <summary>Ver detalles del análisis</summary>
             <div class="match-details-content">
-              {% if analysis.score_breakdown %}<section><h3>Desglose del puntaje</h3><ul class="rubric-breakdown">{% for item in analysis.rubric_details %}<li><strong>{{ item.label }} · {{ item.score|floatformat:1 }}/{{ item.max_score }}</strong><span>{{ item.status }}</span>{% if item.evidence %}<p>{{ item.evidence }}</p>{% endif %}</li>{% endfor %}</ul>{% if analysis.score_deductions %}<h4>Deducciones por requisitos obligatorios</h4><ul>{% for deduction in analysis.score_deductions %}<li>−{{ deduction.points|floatformat:1 }} · {{ deduction.requirement }}{% if deduction.evidence %}<p>{{ deduction.evidence }}</p>{% endif %}</li>{% endfor %}</ul>{% endif %}{% if analysis.critical_requirements %}<h4>Requisitos críticos evaluados</h4><ul>{% for requirement in analysis.critical_requirements %}<li>{{ requirement.requirement }} · {{ requirement.status }}{% if requirement.evidence %}<p>{{ requirement.evidence }}</p>{% endif %}</li>{% endfor %}</ul>{% endif %}</section>{% endif %}
+              {% if analysis.score_breakdown %}<section><h3>Desglose del puntaje</h3><ul class="rubric-breakdown">{% for item in analysis.rubric_details %}<li><strong>{{ item.label }} · {{ item.score|floatformat:-2 }}/{{ item.max_score }}</strong><span>{{ item.status }}</span>{% if item.evidence %}<p>{{ item.evidence }}</p>{% endif %}</li>{% endfor %}</ul>{% if analysis.score_breakdown.level_limit %}<h4>Máximo de 2,5 estrellas por nivel de responsabilidad</h4><p>Buscas «{{ analysis.score_breakdown.level_limit.target }}». La oferta indica «{{ analysis.score_breakdown.level_limit.duty }}».</p>{% endif %}{% if analysis.score_breakdown.score_limit %}
+                {% with limit=analysis.score_breakdown.score_limit %}
+                  <h4>Máximo de {{ limit.maximum|floatformat:-1 }} estrellas</h4>
+                  <p>{{ limit.explanation }} Antes del límite, el resultado era {{ limit.before|floatformat:-2 }} de 5.</p>
+                {% endwith %}
+              {% endif %}{% if analysis.score_deductions %}<h4>Deducciones por requisitos obligatorios</h4><ul>{% for deduction in analysis.score_deductions %}<li>−{{ deduction.points|floatformat:-2 }} · {{ deduction.requirement }}{% if deduction.evidence %}<p>{{ deduction.evidence }}</p>{% endif %}</li>{% endfor %}</ul>{% endif %}{% if analysis.critical_requirements %}<h4>Requisitos críticos evaluados</h4><ul>{% for requirement in analysis.critical_requirements %}<li>{{ requirement.requirement }} · {{ requirement.status }}{% if requirement.evidence %}<p>{{ requirement.evidence }}</p>{% endif %}</li>{% endfor %}</ul>{% endif %}</section>{% endif %}
               {% if analysis.reasons %}<section><h3>Por qué coincide</h3><ul>{% for reason in analysis.reasons|slice:":3" %}<li>{{ reason|truncatechars:220 }}</li>{% endfor %}</ul></section>{% endif %}
               {% if analysis.gaps %}<section class="gaps"><h3>Aspectos por revisar</h3><ul>{% for gap in analysis.gaps|slice:":3" %}<li>{{ gap|truncatechars:220 }}</li>{% endfor %}</ul></section>{% endif %}
             </div>
@@ -121,7 +129,16 @@
         </div>
         <footer class="card-footer">
           <span class="source-label">Fuente · {{ analysis.vacancy.source }}</span>
-          <a class="button" href="{{ analysis.vacancy.original_url }}" target="_blank" rel="noopener noreferrer">Ver publicación original ↗</a>
+          {% if analysis.user_report and analysis.user_report.status == 'pending' %}
+            <span class="source-label">Reporte: {{ analysis.user_report.get_status_display }}</span>
+            <a class="text-button" href="{% url 'dashboard:report_analysis' analysis.pk %}">Editar reporte</a>
+          {% elif analysis.user_report and analysis.user_report.status == 'in_review' %}
+            <span class="source-label">Reporte: {{ analysis.user_report.get_status_display }}</span>
+          {% else %}
+            {% if analysis.user_report %}<span class="source-label">Reporte anterior: {{ analysis.user_report.get_status_display }}</span>{% endif %}
+            <a class="text-button" href="{% url 'dashboard:report_analysis' analysis.pk %}">Reportar calificación</a>
+          {% endif %}
+          <a class="button" href="{{ analysis.vacancy|application_url }}" target="_blank" rel="noopener noreferrer">Ver publicación original ↗</a>
         </footer>
       </article>
     {% endfor %}

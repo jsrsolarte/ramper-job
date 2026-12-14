@@ -59,8 +59,17 @@ class MatchingProcessingTests(TestCase):
             source="elempleo_co",
             title="Analista de datos",
             location="Bogotá",
-            description="Experiencia con SQL",
-            raw_data={"details": {"city": "Bogotá", "modality": "presencial", "education": "Universitaria"}},
+            description="Experiencia con SQL en equipos que analizan y presentan información para apoyar decisiones del negocio.",
+            raw_data={
+                "details": {
+                    "city": "Bogotá",
+                    "modality": "presencial",
+                    "education": "Universitaria",
+                    "responsibilities": "Analizar bases de datos, preparar informes periódicos y presentar hallazgos a los equipos del negocio.",
+                    "requirements": "Experiencia con SQL y herramientas de análisis de datos; comunicación clara para explicar resultados.",
+                },
+                "details_fetch": {"status": "confirmed"},
+            },
             original_url="https://www.elempleo.com/co/ofertas-trabajo/analista-123",
         )
         self.config = MatchingConfig.objects.create(
@@ -84,6 +93,7 @@ class MatchingProcessingTests(TestCase):
                 "conditions": [],
             },
             "rubric_version": 3,
+            "level_gap": {"target": "", "duty": ""},
             "critical_requirements": [],
             "score_breakdown": {
                 "skills": {"score": 2, "status": "cumple", "evidence": "Experiencia con SQL"},
@@ -102,7 +112,7 @@ class MatchingProcessingTests(TestCase):
         self.assertEqual(result.result, self.analysis.pk)
         self.assertEqual(self.analysis.status, VacancyAnalysis.Status.COMPLETED)
         self.assertEqual(self.analysis.profile_revision, self.revision)
-        self.assertEqual(self.analysis.score, 10)
+        self.assertEqual(self.analysis.score, 5)
         self.assertEqual(self.analysis.organization_status, VacancyAnalysis.OrganizationStatus.PENDING)
         attempt = AICallAttempt.objects.get(analysis=self.analysis)
         self.assertEqual(attempt.stage, AICallAttempt.Stage.SCORING)
@@ -115,8 +125,8 @@ class MatchingProcessingTests(TestCase):
             "Bogotá", "Soacha", "Chía", "Cajicá", "Cota", "Funza", "Madrid", "Mosquera",
             "La Calera", "Tenjo", "Facatativá", "Zipaquirá",
         ])
-        self.assertEqual(request.call_args.kwargs["vacancy"]["details"]["education"], "Universitaria")
-        self.assertEqual(request.call_args.kwargs["vacancy"]["description"], "Experiencia con SQL")
+        self.assertEqual(request.call_args.kwargs["vacancy"]["education"], "Universitaria")
+        self.assertEqual(request.call_args.kwargs["vacancy"]["description"], self.vacancy.description)
 
     @patch("matching.tasks.request_model_analysis")
     @patch("matching.tasks.ensure_profile_artifacts")
@@ -139,6 +149,8 @@ class MatchingProcessingTests(TestCase):
         self.assertTrue(scoring_payload["profile_evidence"])
         self.assertTrue(all(fact.get("criteria") for fact in scoring_payload["profile_evidence"]))
         self.assertIn("profile_evidence", scoring_payload["prompt"])
+        self.assertTrue(scoring_payload["check_level"])
+        self.assertIn("level_gap.target", scoring_payload["prompt"])
 
     @patch("operations.scheduling.automatic_searches_paused", return_value=True)
     @patch("matching.tasks.request_model_analysis")
@@ -341,8 +353,8 @@ class MatchingProcessingTests(TestCase):
         # preference changes before its analysis finishes.
         ProfileVacancyDiscovery.objects.filter(
             profile=self.profile, vacancy=self.vacancy,
-        ).update(auto_discard_threshold=9, auto_discard_evaluated_at=None)
-        self.profile.min_score = 7
+        ).update(auto_discard_threshold=4.5, auto_discard_evaluated_at=None)
+        self.profile.min_score = 3.5
         self.profile.save(update_fields=["min_score"])
         payload = self._valid_payload()
         payload["score_breakdown"]["skills"] = {
@@ -357,13 +369,13 @@ class MatchingProcessingTests(TestCase):
         analyze_vacancy_for_profile.apply(args=(self.analysis.pk,), throw=True)
         self.analysis.refresh_from_db()
         self.assertEqual(self.analysis.status, VacancyAnalysis.Status.COMPLETED)
-        self.assertEqual(self.analysis.score, 8)
+        self.assertEqual(self.analysis.score, 4)
         self.assertEqual(self.analysis.organization_status, VacancyAnalysis.OrganizationStatus.DEFERRED)
         follow_up = VacancyFollowUp.objects.get(profile=self.profile, vacancy=self.vacancy)
         self.assertEqual(follow_up.status, VacancyFollowUp.Status.DISCARDED)
         self.organization_dispatch.assert_not_called()
 
-        self.profile.min_score = 5
+        self.profile.min_score = 2.5
         self.profile.save(update_fields=["min_score"])
         with self.captureOnCommitCallbacks(execute=True):
             organization_ids = schedule_eligible_organizations.run(self.profile.pk)
@@ -371,7 +383,7 @@ class MatchingProcessingTests(TestCase):
         self.organization_dispatch.assert_not_called()
 
         self.analysis.refresh_from_db()
-        self.assertEqual(self.analysis.score, 8)
+        self.assertEqual(self.analysis.score, 4)
         follow_up.refresh_from_db()
         self.assertEqual(self.analysis.organization_status, VacancyAnalysis.OrganizationStatus.DEFERRED)
         self.assertEqual(follow_up.status, VacancyFollowUp.Status.DISCARDED)
@@ -738,6 +750,7 @@ class MatchingProcessingTests(TestCase):
     def _valid_payload(self):
         return {
             "rubric_version": 3,
+            "level_gap": {"target": "", "duty": ""},
             "critical_requirements": [],
             "score_breakdown": {
                 "skills": {"score": 2, "status": "cumple", "evidence": "Experiencia con SQL"},
@@ -764,6 +777,11 @@ class ConcurrentAnalysisClaimTests(TransactionTestCase):
         )
         vacancy = Vacancy.objects.create(
             source="elempleo_co", title="Analista", location="Bogotá",
+            description="Analizar datos y preparar informes para apoyar decisiones del negocio.",
+            raw_data={"details": {
+                "responsibilities": "Analizar datos, mantener reportes y presentar hallazgos a las áreas interesadas.",
+                "requirements": "Experiencia con análisis de datos y comunicación de resultados.",
+            }},
             original_url="https://www.elempleo.com/co/ofertas-trabajo/analista-concurrente",
         )
         config = MatchingConfig.objects.create(

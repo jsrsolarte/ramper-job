@@ -40,14 +40,26 @@ class DashboardPrivacyTests(TestCase):
             matching_config=self.config,
             status=VacancyAnalysis.Status.COMPLETED,
             organized_description=f"Descripción organizada de {title}",
-            score=score,
+            score=Decimal(str(score)) / 2,
             score_breakdown={"requisitos": {"score": float(score)}},
             reasons=["Experiencia coincide"],
             gaps=["Revisar disponibilidad"],
         )
 
+    def test_dashboard_explains_applied_score_limit(self):
+        self.best.score_breakdown["score_limit"] = {
+            "maximum": 3.5, "before": 4.5, "code": "missing",
+            "explanation": "Falta acreditar un requisito obligatorio.",
+        }
+        self.best.score = Decimal("3.5")
+        self.best.save(update_fields=["score", "score_breakdown"])
+        self.client.force_login(self.first)
+        response = self.client.get(reverse("dashboard:home"))
+        self.assertContains(response, "Falta acreditar un requisito obligatorio.")
+        self.assertContains(response, "Antes del límite")
+
     def test_tab_counts_follow_current_states_independently_of_profile_threshold_and_list_filter(self):
-        self.first_profile.min_score = 8
+        self.first_profile.min_score = 4
         self.first_profile.save(update_fields=['min_score'])
         applied = self._vacancy('Aplicada bajo el mínimo', 'https://jobs.example.test/applied', 6, self.first_profile, self.first_revision)
         VacancyFollowUp.objects.create(profile=self.first_profile, vacancy=applied.vacancy, status=VacancyFollowUp.Status.APPLIED)
@@ -118,6 +130,20 @@ class DashboardPrivacyTests(TestCase):
         result_ids = [analysis.pk for analysis in response.context["analyses"]]
         self.assertEqual(result_ids, [self.best.pk, self.lower.pk])
 
+    def test_remote_vacancy_warns_when_allowed_work_locations_are_unknown(self):
+        self.first_revision.remote_ok = True
+        self.first_revision.locations = ["Medellín"]
+        self.first_revision.save(update_fields=["remote_ok", "locations"])
+        self.best.vacancy.raw_data = {"details": {"modality": "remoto", "city": "Bogotá"}}
+        self.best.vacancy.save(update_fields=["raw_data"])
+        self.client.force_login(self.first)
+
+        response = self.client.get(reverse("dashboard:home"))
+
+        self.assertContains(response, 'role="status"')
+        self.assertContains(response, "no confirma la modalidad o desde qué ubicaciones se puede trabajar")
+        self.assertContains(response, "<dd>remoto</dd>")
+
     def test_dashboard_keeps_score_visible_and_communicates_organization_status(self):
         organization = VacancyOrganization.objects.create(
             vacancy=self.best.vacancy, matching_config=self.config, content_hash="dashboard-version",
@@ -129,7 +155,7 @@ class DashboardPrivacyTests(TestCase):
         self.client.force_login(self.first)
 
         pending = self.client.get(reverse("dashboard:home"))
-        self.assertContains(pending, "Compatibilidad: 9,0 de 10")
+        self.assertContains(pending, "Compatibilidad: 4,5 de 5 estrellas")
         self.assertContains(pending, "Puntaje calculado. Estamos organizando los detalles")
 
         organization.status = VacancyOrganization.Status.FAILED
@@ -150,7 +176,7 @@ class DashboardPrivacyTests(TestCase):
         )
         historical = VacancyAnalysis.objects.create(
             profile=self.first_profile, profile_revision=self.first_revision, vacancy=vacancy,
-            matching_config=old_config, status=VacancyAnalysis.Status.COMPLETED, score=8,
+            matching_config=old_config, status=VacancyAnalysis.Status.COMPLETED, score=4,
             score_breakdown={
                 "skills": {"score": 3, "max_score": 4},
                 "experience": {"score": 2, "max_score": 2},
@@ -164,13 +190,13 @@ class DashboardPrivacyTests(TestCase):
         response = self.client.get(reverse("dashboard:home"))
 
         displayed = next(item for item in response.context["analyses"] if item.pk == historical.pk)
-        self.assertEqual([item["max_score"] for item in displayed.rubric_details], [4, 2, 2, 1, 1])
-        self.assertEqual(displayed.score, 8)
+        self.assertEqual([item["max_score"] for item in displayed.rubric_details], [2, 1, 1, 0.5, 0.5])
+        self.assertEqual(displayed.score, 4)
 
     def test_scores_use_half_star_visual_rounding_but_keep_exact_accessible_values(self):
-        self.best.score = 8.5
+        self.best.score = 4.25
         self.best.save(update_fields=["score"])
-        self.lower.score = 8.4
+        self.lower.score = 4.2
         self.lower.save(update_fields=["score"])
         self.client.force_login(self.first)
 
@@ -178,13 +204,13 @@ class DashboardPrivacyTests(TestCase):
 
         self.assertEqual([item.score_star_percent for item in response.context["analyses"]], [90, 80])
         self.assertEqual([item.score_star_label for item in response.context["analyses"]], ["4,5", "4,0"])
-        self.assertContains(response, 'aria-label="Compatibilidad: 8,5 de 10. Equivalente visual: 4,5 de 5 estrellas"')
+        self.assertContains(response, 'aria-label="Compatibilidad: 4,5 de 5 estrellas"')
         self.assertContains(response, 'style="--score-fill: 90%;"')
         self.assertContains(response, 'style="--score-fill: 80%;"')
         self.assertNotContains(response, 'class="score-exact"')
-        self.assertEqual(score_star_percent(8.49), 80)
-        self.assertEqual(score_star_percent(8.5), 90)
-        self.assertEqual(score_star_percent(9.5), 100)
+        self.assertEqual(score_star_percent(4.245), 80)
+        self.assertEqual(score_star_percent(4.25), 90)
+        self.assertEqual(score_star_percent(4.75), 100)
         self.assertEqual(score_star_label(0), "0,0")
 
     def test_dashboard_shows_relative_publication_analysis_and_current_state_times(self):
@@ -218,7 +244,7 @@ class DashboardPrivacyTests(TestCase):
         self.assertEqual(follow_up.state_changed_at, now - timedelta(days=3))
 
     def test_dashboard_score_filter_is_independent_of_profile_discard_threshold(self):
-        self.first_profile.min_score = 8
+        self.first_profile.min_score = 4
         self.first_profile.save(update_fields=["min_score"])
         self.client.force_login(self.first)
 
@@ -226,10 +252,10 @@ class DashboardPrivacyTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual([item.pk for item in response.context["analyses"]], [self.best.pk, self.lower.pk])
-        self.assertEqual(self.first_profile.min_score, 8)
+        self.assertEqual(self.first_profile.min_score, 4)
 
     def test_invalid_dashboard_score_filter_is_omitted_independently_of_profile_threshold(self):
-        self.first_profile.min_score = 8
+        self.first_profile.min_score = 4
         self.first_profile.save(update_fields=["min_score"])
         self.client.force_login(self.first)
 
@@ -241,7 +267,7 @@ class DashboardPrivacyTests(TestCase):
                 self.assertIsNone(response.context["score_filter"])
 
     def test_missing_dashboard_score_filter_shows_all_recommendations(self):
-        self.first_profile.min_score = 8
+        self.first_profile.min_score = 4
         self.first_profile.save(update_fields=["min_score"])
         self.client.force_login(self.first)
 
@@ -251,7 +277,7 @@ class DashboardPrivacyTests(TestCase):
         self.assertIsNone(response.context["score_filter"])
 
     def test_dashboard_score_star_options_are_independent_of_profile_threshold(self):
-        self.first_profile.min_score = 8
+        self.first_profile.min_score = 4
         self.first_profile.save(update_fields=["min_score"])
         self.client.force_login(self.first)
 
@@ -323,7 +349,7 @@ class DashboardPrivacyTests(TestCase):
         VacancyAnalysis.objects.bulk_create([
             VacancyAnalysis(profile=self.first_profile, profile_revision=self.first_revision,
                 vacancy=vacancy, matching_config=self.config, status=VacancyAnalysis.Status.COMPLETED,
-                score=9, score_breakdown={"skills": {"score": 3}})
+                score=4.5, score_breakdown={"skills": {"score": 3}})
             for vacancy in vacancies
         ])
         self.client.force_login(self.first)
@@ -362,7 +388,7 @@ class DashboardPrivacyTests(TestCase):
         )
         VacancyAnalysis.objects.create(
             profile=self.first_profile, profile_revision=self.first_revision, vacancy=vacancy,
-            matching_config=self.config, status=VacancyAnalysis.Status.COMPLETED, score=99,
+            matching_config=self.config, status=VacancyAnalysis.Status.COMPLETED, score=9,
         )
         self.client.force_login(self.first)
 
@@ -390,7 +416,7 @@ class DashboardPrivacyTests(TestCase):
         response = self.client.get(reverse("dashboard:home"))
 
         self.assertEqual(response.context["pending_count"], 0)
-        self.assertNotContains(response, "pendiente")
+        self.assertNotContains(response, "de análisis para tu perfil")
 
     def test_anonymous_user_must_sign_in(self):
         response = self.client.get(reverse("dashboard:home"))
@@ -419,7 +445,8 @@ class DashboardPrivacyTests(TestCase):
         self.first_profile.revision_number = 2
         self.first_profile.save(update_fields=["revision_number"])
         current = Vacancy.objects.create(
-            source="elempleo_co", title="Pendiente vigente", original_url="https://jobs.example.test/current-pending"
+            source="elempleo_co", title="Pendiente vigente",
+            original_url="https://www.elempleo.com/co/ofertas-trabajo/current-pending"
         )
         old_revision = Vacancy.objects.create(
             source="elempleo_co", title="Pendiente anterior", original_url="https://jobs.example.test/old-pending"
@@ -449,11 +476,15 @@ class DashboardPrivacyTests(TestCase):
             [current_analysis.pk],
         )
         self.assertContains(response, "Pendiente vigente")
+        self.assertContains(
+            response,
+            "https://www.elempleo.com/co/ofertas-trabajo/current-pending?origen=ramper",
+        )
         self.assertNotContains(response, "Pendiente anterior")
         self.assertNotContains(response, "Pendiente ajena")
 
     def test_score_distribution_uses_current_results_before_filter_and_recommends_median(self):
-        self.first_profile.min_score = 8
+        self.first_profile.min_score = 4
         self.first_profile.save(update_fields=["min_score"])
         self._vacancy("Puntaje cero", "https://jobs.example.test/score-zero", 0, self.first_profile, self.first_revision)
         self._vacancy("Puntaje decimal", "https://jobs.example.test/score-decimal", Decimal("1.9"), self.first_profile, self.first_revision)
@@ -466,7 +497,7 @@ class DashboardPrivacyTests(TestCase):
         )
         VacancyAnalysis.objects.create(
             profile=self.first_profile, profile_revision=old_revision, vacancy=old_revision_vacancy,
-            matching_config=self.config, status=VacancyAnalysis.Status.COMPLETED, score=8,
+            matching_config=self.config, status=VacancyAnalysis.Status.COMPLETED, score=4,
             score_breakdown={"requisitos": {"score": 4}},
         )
         old_rubric = MatchingConfig.objects.create(
@@ -479,7 +510,7 @@ class DashboardPrivacyTests(TestCase):
         )
         VacancyAnalysis.objects.create(
             profile=self.first_profile, profile_revision=self.first_revision, vacancy=old_rubric_vacancy,
-            matching_config=old_rubric, status=VacancyAnalysis.Status.COMPLETED, score=8,
+            matching_config=old_rubric, status=VacancyAnalysis.Status.COMPLETED, score=4,
             score_breakdown={"requisitos": {"score": 4}},
         )
         self.client.force_login(self.first)
@@ -497,7 +528,7 @@ class DashboardPrivacyTests(TestCase):
         self.assertContains(analysis_page, 'href="/?score_min=4"')
         self.assertNotContains(response, "Distribución de puntajes")
         self.assertContains(response, 'href="/analisis/"')
-        self.assertEqual(self.first_profile.min_score, 8)
+        self.assertEqual(self.first_profile.min_score, 4)
 
     def test_applying_score_suggestion_only_changes_temporary_filter(self):
         self._vacancy("Puntaje cero", "https://jobs.example.test/suggest-zero", 0, self.first_profile, self.first_revision)

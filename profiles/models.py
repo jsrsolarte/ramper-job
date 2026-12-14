@@ -21,23 +21,10 @@ class Profile(models.Model):
     locations = models.JSONField(default=list, blank=True)
     search_enabled = models.BooleanField(default=True)
     remote_ok = models.BooleanField(default=False)
-    min_score = models.PositiveSmallIntegerField(
-        default=0,
-        validators=[MinValueValidator(0), MaxValueValidator(10)],
-        verbose_name="puntaje mínimo de compatibilidad",
-    )
-    min_score_stars = models.GeneratedField(
-        expression=models.Case(
-            models.When(
-                min_score__lte=10,
-                then=models.functions.Ceil(models.F("min_score") / models.Value(2.0)),
-            ),
-            default=models.Value(None),
-            output_field=models.PositiveSmallIntegerField(),
-        ),
-        output_field=models.PositiveSmallIntegerField(),
-        db_persist=True,
-        null=True,
+    min_score = models.DecimalField(
+        max_digits=3, decimal_places=1, default=0, db_column="minimum_stars",
+        validators=[MinValueValidator(0), MaxValueValidator(5)],
+        verbose_name="mínimo de estrellas",
     )
     cv_file = models.FileField(
         upload_to=cv_upload_path,
@@ -50,6 +37,9 @@ class Profile(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
+        constraints = [models.CheckConstraint(
+            condition=models.Q(min_score__in=[i / 2 for i in range(11)]), name="profile_half_star_minimum",
+        )]
         verbose_name = "perfil laboral"
         verbose_name_plural = "perfiles laborales"
 

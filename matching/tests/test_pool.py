@@ -104,3 +104,23 @@ class PoolTests(TestCase):
                 remote_ok=False, vacancy={}, prompt="Test", parameters={})
         self.assertEqual([c.kwargs["json"]["model"] for c in post.call_args_list], ["first/model", "cx/test"])
         self.assertEqual(AIHTTPCall.objects.filter(validation_outcome="invalid").count(), 2)
+
+    @override_settings(OMNIROUTE_PRIMARY_POOL=("cf/@cf/mistral/test", "groq/test"))
+    def test_cloudflare_excluded_before_rotation_only_for_evidence_and_scores(self):
+        with patch("matching.gateway.random.choice", side_effect=lambda routes: routes[0]):
+            for stage in ("scoring", "profile_evidence"):
+                self.assertEqual(gateway.primary_route(stage), "groq/test")
+            self.assertEqual(gateway.primary_route("organization"), "cf/@cf/mistral/test")
+
+    @override_settings(OMNIROUTE_PRIMARY_POOL=("cf/@cf/test",))
+    def test_only_cloudflare_goes_straight_to_allowed_backup(self):
+        self.assertIsNone(gateway.primary_route("scoring"))
+        with self.settings(OMNIROUTE_BACKUP_MODEL="cloudflare/test"), self.assertRaises(client.OmniRouteError):
+            gateway.primary_route("profile_evidence")
+
+    @patch("matching.client._request_model_json")
+    def test_exact_alternative_takes_precedence_regardless_of_order(self, request):
+        for goals in (["Coordinador", "Asesor"], ["Asesor", "Coordinador"], ["Coordinador"]):
+            client.request_model_analysis(profile_evidence=[], search_phrases=goals, locations=[],
+                remote_ok=False, vacancy={"title": " ASESOR "}, prompt="Test", parameters={}, check_level=True)
+            self.assertEqual("coincide exactamente" in request.call_args.kwargs["prompt"], "Asesor" in goals)

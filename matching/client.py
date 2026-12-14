@@ -74,6 +74,14 @@ def request_model_analysis(
             "required": ["target", "duty"],
         }
         schema["schema"]["required"].append("level_gap")
+        title = str(vacancy.get("title") or "").strip().casefold()
+        if title and any(title == phrase.strip().casefold() for phrase in search_phrases):
+            prompt += (
+                "\n\nEl título coincide exactamente con una meta elegida. No penalices el nivel, "
+                "la supervisión ni una trayectoria superior en ningún criterio. Usa alignment=1 "
+                "con status cumple salvo conflicto funcional concreto. Explica cualquier carencia "
+                "real sin inferir falta de interés por el cargo. Responde en español."
+            )
     return _request_model_json(
         prompt=prompt,
         input_data={

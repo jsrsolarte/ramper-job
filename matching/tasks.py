@@ -16,7 +16,7 @@ from matching.client import OmniRouteError, mark_model_validation, request_model
 from matching.models import AICallAttempt, AnalysisSourceQuery, PROMPT_VERSION, RUBRIC_VERSION, MatchingConfig, ProfileVacancyDiscovery, VacancyAnalysis, VacancyOrganization
 from matching.schemas import InvalidAnalysisError, save_provisional_analysis, save_validated_analysis, save_validated_organization
 from matching.services import (
-    LEVEL_CERTAINTY_INSTRUCTION, ROLE_SCOPE_INSTRUCTION, get_active_matching_config, rubric_prompt,
+    EXPLICIT_TARGET_INSTRUCTION, LEVEL_CERTAINTY_INSTRUCTION, ROLE_SCOPE_INSTRUCTION, get_active_matching_config, rubric_prompt,
 )
 from matching.evidence import (
     PROFILE_EVIDENCE_ANALYSIS_INSTRUCTION,
@@ -306,6 +306,8 @@ def analyze_vacancy_for_profile(self, analysis_id):
             analysis_prompt = "\n\n".join((analysis_prompt, ROLE_SCOPE_INSTRUCTION))
         if analysis.matching_config.prompt_version >= 10 and LEVEL_CERTAINTY_INSTRUCTION not in analysis_prompt:
             analysis_prompt = "\n\n".join((analysis_prompt, LEVEL_CERTAINTY_INSTRUCTION))
+        if analysis.matching_config.prompt_version >= 11 and EXPLICIT_TARGET_INSTRUCTION not in analysis_prompt:
+            analysis_prompt = "\n\n".join((analysis_prompt, EXPLICIT_TARGET_INSTRUCTION))
         prompt = "\n\n".join(part for part in (
             analysis_prompt,
             rubric_prompt(analysis.matching_config.rubric_version),

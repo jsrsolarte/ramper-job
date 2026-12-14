@@ -82,8 +82,17 @@ def _route_key(model):
     return "ramper:gateway:route:" + sha256(model.encode()).hexdigest()
 
 
+def route_allowed(stage, model):
+    if stage not in {"profile_evidence", "scoring"}:
+        return True
+    return model.lower().partition("/")[0] not in {"cf", "@cf", "cloudflare", "cloudflare-workers-ai"}
+
+
 def choose_route(stage):
     routes = settings.OMNIROUTE_ROUTES.get(stage) or (settings.OMNIROUTE_MODEL.strip(),)
+    routes = tuple(model for model in routes if route_allowed(stage, model))
+    if not routes:
+        raise OmniRouteError("Sin rutas autorizadas para la etapa.", category="configuration")
     if not settings.OMNIROUTE_GUARDS:
         return routes[0]
     waits = []
@@ -188,11 +197,14 @@ def primary_route(stage):
     pool = settings.OMNIROUTE_PRIMARY_POOL
     backup = settings.OMNIROUTE_BACKUP_MODEL
     reserved = {"cx", "codex", "openai-codex", backup.partition("/")[0].lower()}
-    if (not pool or not backup or "/" not in backup or
+    if (not pool or not backup or "/" not in backup or not route_allowed(stage, backup) or
             any("/" not in route or route.partition("/")[0].lower() in reserved
                 or route.lower() in {"openrouter/openrouter/free", "openrouter/free"}
                 for route in pool)):
         raise OmniRouteError("Se requieren rutas directas y un respaldo separado.", category="configuration")
+    pool = tuple(model for model in pool if route_allowed(stage, model))
+    if not pool:
+        return None
     if not settings.OMNIROUTE_GUARDS:
         return random.choice(pool)
     with _available():

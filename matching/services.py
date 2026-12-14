@@ -74,6 +74,16 @@ ROLE_SCOPE_INSTRUCTION = (
     "subordinada. En cualquier otro caso devuelve ambas cadenas vacías."
 )
 
+EXPLICIT_TARGET_INSTRUCTION = (
+    "Las frases de búsqueda son alternativas independientes y sin prioridad por orden. "
+    "Evalúa alignment contra la alternativa que mejor encaja, no contra el rango del último empleo. "
+    "Si se pide expresamente ese cargo y sus funciones coinciden, alignment es 1 (cumple), "
+    "level_gap.target y level_gap.duty van vacíos y no hay brecha de sobrecalificación. "
+    "Ejemplo: una coordinadora que también busca ser asesora sí acepta vender bajo supervisión. "
+    "Cuenta toda experiencia pertinente previa. Mantén en sus criterios las carencias reales de "
+    "habilidades, experiencia o credenciales. Si solo busca liderar, aplica la regla de nivel."
+)
+
 LEVEL_CERTAINTY_INSTRUCTION = (
     "La ausencia de funciones de mando NO prueba subordinación. Solo declara level_gap si duty "
     "cita supervisión directa, instrucciones obligatorias, falta explícita de autonomía o de personal "
@@ -147,6 +157,7 @@ def get_active_matching_config():
             VACANCY_FACTS_INSTRUCTION,
             ROLE_SCOPE_INSTRUCTION,
             LEVEL_CERTAINTY_INSTRUCTION,
+            EXPLICIT_TARGET_INSTRUCTION,
         ),
         organization_prompt=_versioned_prompt(
             config.organization_prompt if config else DEFAULT_ORGANIZATION_PROMPT,

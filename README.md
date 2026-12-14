@@ -2,6 +2,8 @@
 
 Asistente privado para reunir vacantes y organizarlas según el perfil de cada familiar.
 
+[Evaluación de vacantes en 1.10.0](openspec/changes/consolidar-evaluacion-vacantes/proposal.md) · [Pruebas de staging](openspec/changes/consolidar-evaluacion-vacantes/validacion.md)
+
 ## Inicio local
 
 1. Ejecuta `make setup`; crea `.env` desde `.env.example` si hace falta e instala dependencias.

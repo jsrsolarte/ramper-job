@@ -135,3 +135,16 @@ class StarRubricSchemaTests(SimpleTestCase):
                     self.assertEqual(result["gaps"], [])
                 if duty == "Gestionar cuentas en CRM.":
                     self.assertIn("Confirma", result["gaps"][0])
+
+    def test_chosen_junior_role_distinguishes_prior_rank_from_unrelated_duties(self):
+        from matching.schemas import validate_explicit_target
+        target = "Desarrollador junior"
+        data = self.payload()
+        item = data["score_breakdown"]["alignment"]
+        item.update(score=0, status="contradicho", evidence="Trayectoria de liderazgo frente a tareas bajo tutoría.")
+        data["gaps"] = ["Diferencia de nivel entre el liderazgo previo y las tareas individuales."]
+        with self.assertRaises(InvalidAnalysisError):
+            validate_explicit_target(validate_analysis(data), [target], {"title": target})
+        item.update(evidence="Las funciones se limitan a vender licencias, sin desarrollo.")
+        data["gaps"] = ["La oferta es de ventas."]
+        validate_explicit_target(validate_analysis(data), [target], {"title": target})

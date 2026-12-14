@@ -81,7 +81,9 @@ _SENIORITY_PENALTY = re.compile(
 )
 _LEVEL_CONFLICT = re.compile(
     r"\b(?:subordinad[oa]s?|bajo supervisi[oó]n|sin personal a cargo|busca liderar|"
-    r"exige liderazgo|nivel de autonom[ií]a|menor autonom[ií]a|conflicto de nivel)\b", re.I,
+    r"exige liderazgo|nivel de autonom[ií]a|menor autonom[ií]a|"
+    r"(?:conflicto|diferencia|desajuste|desfase|incompatibilidad) de (?:nivel|jerarqu[ií]a)|"
+    r"liderazgo (?:previo|anterior)|trayectoria de liderazgo|bajo tutor[ií]a)\b", re.I,
 )
 
 

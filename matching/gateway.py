@@ -23,6 +23,7 @@ class OmniRouteError(Exception):
                  format_action="direct", retry_after=0):
         super().__init__(message)
         self.category = category
+        self.exhausted = False
         self.retry_after = retry_after
         self.repair_duration_ms = repair_duration_ms
         self.repair_input_tokens = repair_input_tokens
@@ -175,8 +176,43 @@ def extraction_paused(revision_id, version):
 
 
 def should_retry(exc, retries, limit):
-    return retries < limit and exc.category not in {
+    return not exc.exhausted and retries < limit and exc.category not in {
         "configuration", "omniroute.http_400", "omniroute.http_401",
         "omniroute.http_403", "omniroute.http_404", "omniroute.http_422",
         "evidence.source_limit", "evidence.source_empty", "evidence.coverage_limit",
     }
+
+
+def primary_route(stage):
+    """Rotate explicit routes across workers. Never probe providers to select one."""
+    pool = settings.OMNIROUTE_PRIMARY_POOL
+    backup = settings.OMNIROUTE_BACKUP_MODEL
+    reserved = {"cx", "codex", "openai-codex", backup.partition("/")[0].lower()}
+    if (not pool or not backup or "/" not in backup or
+            any("/" not in route or route.partition("/")[0].lower() in reserved
+                or route.lower() in {"openrouter/openrouter/free", "openrouter/free"}
+                for route in pool)):
+        raise OmniRouteError("Se requieren rutas directas y un respaldo separado.", category="configuration")
+    if not settings.OMNIROUTE_GUARDS:
+        return random.choice(pool)
+    with _available():
+        store = _store()
+        start = (store.incr(f"ramper:gateway:rotation:{stage}") - 1) % len(pool)
+        for model in pool[start:] + pool[:start]:
+            if store.ttl(_route_key(model)) < 0 and store.ttl(_quality_key(stage, model)) < 0:
+                return model
+    return None
+
+
+def _quality_key(stage, model):
+    return f"{_route_key(model)}:quality:{stage}"
+
+
+def can_fallback(stage, model, exc):
+    if exc.category in {"configuration", "omniroute.busy", "omniroute.guard_unavailable",
+                        "omniroute.http_401", "omniroute.http_403"}:
+        return False
+    if settings.OMNIROUTE_GUARDS and exc.category not in PAUSES and exc.category != "omniroute.cooldown":
+        with _available():
+            _store().set(_quality_key(stage, model), 1, ex=300)
+    return True

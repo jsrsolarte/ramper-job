@@ -11,7 +11,7 @@ from urllib.parse import urljoin
 import requests
 from django.conf import settings
 
-from .gateway import OmniRouteError, admission, choose_route, retry_after
+from .gateway import OmniRouteError, admission, can_fallback, choose_route, primary_route, retry_after
 from .models import RUBRIC_CRITERIA, RUBRIC_STATUSES, RUBRIC_VERSION
 from .json_response import (
     ModelJSONParseError,
@@ -148,7 +148,7 @@ def request_model_keywords(
 
 def request_model_profile_artifacts(
     *, fragments: list[str], search_phrases: list[str], locations: list[str], remote_ok: bool,
-    prompt: str, parameters: dict,
+    prompt: str, parameters: dict, require_facts=False,
 ):
     """Extract source-grounded employment facts and search terms in one CV read."""
     return _request_model_json(
@@ -168,7 +168,7 @@ def request_model_profile_artifacts(
         },
         temperature=float(parameters.get("temperature", 0.1)),
         json_schema=_profile_artifacts_json_schema(),
-        stage="profile_evidence",
+        stage="profile_evidence", require_facts=require_facts,
     )
 
 
@@ -333,9 +333,69 @@ def _organization_json_schema():
     }
 
 
-def _request_model_json(*, prompt: str, input_data: dict, temperature: float, json_schema=None, stage="unknown"):
+def _request_model_json(*, prompt: str, input_data: dict, temperature: float, json_schema=None, stage="unknown", require_facts=False):
+    operation_id = uuid.uuid4()
+    request = dict(prompt=prompt, input_data=input_data, temperature=temperature,
+                   json_schema=json_schema, stage=stage, operation_id=operation_id)
+    if not settings.OMNIROUTE_BASE_URL.strip():
+        raise OmniRouteError("Falta configurar OmniRoute.", category="configuration")
+    if not (settings.OMNIROUTE_PRIMARY_POOL or settings.OMNIROUTE_BACKUP_MODEL):
+        return _request_route(model=choose_route(stage), **request)
+
+    request["require_facts"] = require_facts
+    primary = primary_route(stage)
+    if primary:
+        try:
+            return _validated_attempt(model=primary, kind="initial", **request)
+        except OmniRouteError as exc:
+            if not can_fallback(stage, primary, exc):
+                raise
+    try:
+        return _validated_attempt(model=settings.OMNIROUTE_BACKUP_MODEL, kind="backup", **request)
+    except OmniRouteError as exc:
+        # A failed backup ends this operation, including Celery and CV split retries.
+        exc.exhausted = True
+        raise
+
+
+def _validated_attempt(*, require_facts, **request):
+    from .schemas import InvalidAnalysisError, InvalidSearchKeywordsError
+    result = _request_route(bounded=True, **request)
+    try:
+        _validate_content(request["stage"], result.content, request["input_data"])
+        if require_facts and not result.content["facts"]:
+            raise InvalidSearchKeywordsError("No hay evidencia de la revisión.")
+    except (InvalidAnalysisError, InvalidSearchKeywordsError) as exc:
+        mark_model_validation(result, valid=False)
+        raise OmniRouteError("Respuesta fuera del contrato de la etapa.",
+                             category="validation.invalid") from exc
+    mark_model_validation(result, valid=True)
+    return result
+
+
+def _validate_content(stage, content, data):
+    from .schemas import (InvalidAnalysisError, validate_analysis, validate_organization,
+                          validate_search_keywords, validate_title_decisions)
+    if stage == "profile_evidence":
+        from .evidence import validate_profile_artifacts
+        validate_profile_artifacts(content, list(data["fragments"].values()))
+    elif stage == "scoring":
+        rubric = data["matching_parameters"].get("rubric") or {}
+        validate_analysis(content, search_phrases=data["search_phrases"],
+                          vacancy_facts=data["vacancy"] if "level_gap" in data["response_format"] else None,
+                          critical_deduction=rubric.get("critical_requirement_deduction"))
+    elif stage == "organization":
+        validate_organization(content)
+    elif stage == "keywords":
+        validate_search_keywords(content)
+    elif stage == "title_preselection":
+        if not validate_title_decisions(content.get("decisions"), data["vacancies"]):
+            raise InvalidAnalysisError("analysis.titles.invalid", "Clasificación de títulos inválida.")
+
+
+def _request_route(*, model, prompt, input_data, temperature, json_schema, stage,
+                   operation_id, kind="initial", bounded=False):
     base_url = settings.OMNIROUTE_BASE_URL.strip()
-    model = choose_route(stage) if base_url else ""
     if not base_url or not model:
         logger.error("omniroute_request_failed category=configuration")
         raise OmniRouteError("Falta configurar OMNIROUTE_BASE_URL u OMNIROUTE_MODEL.", category="configuration")
@@ -362,11 +422,10 @@ def _request_model_json(*, prompt: str, input_data: dict, temperature: float, js
     if settings.OMNIROUTE_API_KEY:
         headers["Authorization"] = f"Bearer {settings.OMNIROUTE_API_KEY}"
     call_started = perf_counter()
-    operation_id = uuid.uuid4()
     try:
-        response, call_id = _observed_post(endpoint, payload, headers, operation_id, stage, "initial")
+        response, call_id = _observed_post(endpoint, payload, headers, operation_id, stage, kind)
     except OmniRouteError as exc:
-        if json_schema is None or exc.category != "omniroute.structured_output_unsupported":
+        if bounded or json_schema is None or exc.category != "omniroute.structured_output_unsupported":
             raise
         logger.info("omniroute_structured_output_fallback stage=completion reason=unsupported")
         compatible_payload = {key: value for key, value in payload.items() if key != "response_format"}
@@ -425,6 +484,8 @@ def _request_model_json(*, prompt: str, input_data: dict, temperature: float, js
                     call_duration_ms=_duration_ms(call_started), format_action="local_repair",
                     http_call_id=call_id,
                 )
+            if bounded:
+                raise OmniRouteError("Formato JSON inválido.", category=exc.category) from None
             return _repair_model_json(
                 endpoint=endpoint, model=model, headers=headers,
                 original=exc.repair_candidate, schema=json_schema,
@@ -540,6 +601,8 @@ def _duration_ms(started):
 
 def _safe_model_name(value):
     # Configuration and provider fields are untrusted: never persist arbitrary text.
+    if isinstance(value, str) and re.fullmatch(r"cf/@cf/[a-zA-Z0-9_./-]{1,121}", value):
+        return value
     return value if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_.:/-]{1,128}", value) else ""
 
 

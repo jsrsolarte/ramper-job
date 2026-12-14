@@ -1,0 +1,106 @@
+from unittest.mock import Mock, patch
+
+from django.test import TestCase, override_settings
+from requests import HTTPError, Timeout
+
+from matching import client, gateway
+from matching.models import AIHTTPCall
+
+
+def reply(content, finish="stop"):
+    response = Mock(headers={})
+    response.json.return_value = {"choices": [{"finish_reason": finish, "message": {"content": content}}]}
+    return response
+
+
+def rejected(status):
+    response = Mock(status_code=status, headers={})
+    response.json.return_value = {"error": {}}
+    response.raise_for_status.side_effect = HTTPError(response=response)
+    return response
+
+
+@override_settings(OMNIROUTE_BASE_URL="http://example.invalid", OMNIROUTE_GUARDS=False,
+                   OMNIROUTE_PRIMARY_POOL=("first/model",), OMNIROUTE_BACKUP_MODEL="cx/test")
+class PoolTests(TestCase):
+    def organize(self):
+        return client.request_model_organization(vacancy={}, prompt="Synthetic", parameters={})
+
+    @patch("matching.client.requests.post")
+    def test_primary_success(self, post):
+        post.return_value = reply({"summary": "válido"})
+        self.organize()
+        post.assert_called_once()
+        self.assertEqual(AIHTTPCall.objects.get().validation_outcome, "valid")
+
+    @patch("matching.client.requests.post")
+    def test_only_one_backup_including_bad_http_200(self, post):
+        for failure in (Timeout(), rejected(429), rejected(502), rejected(503), reply({}, "length"),
+                        reply('{"summary":'), reply({"summary": []})):
+            with self.subTest(failure=failure):
+                post.reset_mock()
+                post.side_effect = [failure, reply({"summary": "respaldo"})]
+                result = self.organize()
+                calls = AIHTTPCall.objects.filter(
+                    operation_id=AIHTTPCall.objects.get(pk=result.http_call_id).operation_id).order_by("pk")
+                self.assertEqual(list(calls.values_list("kind", "requested_model")),
+                                 [("initial", "first/model"), ("backup", "cx/test")])
+                self.assertEqual(post.call_count, 2)
+                self.assertTrue(calls[0].error_category)
+                self.assertEqual(calls[1].validation_outcome, "valid")
+
+    @patch("matching.client.requests.post")
+    def test_reference_outside_cv(self, post):
+        def fact(i):
+            return reply({"facts": [{"source_id": i, "category": "experience"}], "keywords": []})
+        post.side_effect = [fact(2), fact(1)]
+        result = client.request_model_profile_artifacts(fragments=["Ventas"], search_phrases=[],
+            locations=[], remote_ok=False, prompt="Test", parameters={})
+        self.assertEqual(result.content["facts"][0]["source_id"], 1)
+        self.assertEqual(post.call_count, 2)
+
+    @patch("matching.client.requests.post")
+    def test_no_repair_or_third_attempt(self, post):
+        post.side_effect = [reply('{"summary":'), reply({}, "length")]
+        with self.assertRaises(client.OmniRouteError) as error:
+            self.organize()
+        self.assertEqual(post.call_count, 2)
+        self.assertFalse(gateway.should_retry(error.exception, 0, 3))
+
+    @patch("matching.client.requests.post")
+    def test_no_backup_on_denied_access(self, post):
+        post.return_value = rejected(401)
+        with self.assertRaises(client.OmniRouteError):
+            self.organize()
+        post.assert_called_once()
+
+    @override_settings(OMNIROUTE_GUARDS=True, OMNIROUTE_PRIMARY_POOL=("first/a", "second/b"))
+    @patch("matching.gateway._store")
+    def test_rotate_skip_cooldown_and_exhaust_pool(self, store):
+        store.return_value.incr.side_effect = [1, 2, 3, 4]
+        store.return_value.ttl.side_effect = [-2, -2, -2, -2, 30, -2, -2, 10, 40]
+        self.assertEqual([gateway.primary_route("organization") for _ in range(4)],
+                         ["first/a", "second/b", "second/b", None])
+
+    def test_reject_alias_or_reserved_provider(self):
+        for name in ["auto", "cx/other", "openrouter/openrouter/free"]:
+            with self.settings(OMNIROUTE_PRIMARY_POOL=(name,)), self.assertRaises(client.OmniRouteError):
+                self.organize()
+
+    @patch("matching.client.requests.post")
+    def test_no_facts_in_last_piece_uses_backup(self, post):
+        post.side_effect = [reply({"facts": [], "keywords": []}),
+                            reply({"facts": [{"source_id": 1, "category": "skill"}], "keywords": []})]
+        result = client.request_model_profile_artifacts(fragments=["SQL"], search_phrases=[],
+            locations=[], remote_ok=False, prompt="Test", parameters={}, require_facts=True)
+        self.assertEqual(len(result.content["facts"]), 1)
+        self.assertEqual(post.call_count, 2)
+
+    @patch("matching.client.requests.post")
+    def test_invalid_score_goes_directly_to_backup(self, post):
+        post.side_effect = [reply({"rubric_version": 2}), reply({"rubric_version": 0})]
+        with self.assertRaises(client.OmniRouteError):
+            client.request_model_analysis(profile_evidence=[], search_phrases=[], locations=[],
+                remote_ok=False, vacancy={}, prompt="Test", parameters={})
+        self.assertEqual([c.kwargs["json"]["model"] for c in post.call_args_list], ["first/model", "cx/test"])
+        self.assertEqual(AIHTTPCall.objects.filter(validation_outcome="invalid").count(), 2)

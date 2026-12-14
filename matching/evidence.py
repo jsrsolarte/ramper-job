@@ -238,11 +238,12 @@ def _extract_missing(revision, config, terms):
         try:
             response = request_model_profile_artifacts(
                 fragments=fragments, search_phrases=revision.search_phrases,
+                require_facts=not pending and not facts,
                 locations=revision.locations, remote_ok=revision.remote_ok,
                 prompt=prompt, parameters=config.parameters,
             )
         except OmniRouteError as exc:
-            if exc.category != "omniroute.truncated" or retried or len(fragments) < 2:
+            if exc.exhausted or exc.category != "omniroute.truncated" or retried or len(fragments) < 2:
                 raise
             middle = len(fragments) // 2
             pending[:0] = [(fragments[:middle], True), (fragments[middle:], True)]

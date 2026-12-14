@@ -367,3 +367,19 @@ def save_validated_organization(organization, payload: dict):
     organization.save(update_fields=["content", "status", "error_message", "processing_started_at", "updated_at"])
     organization.analyses.update(organization_status="completed")
     return organization
+
+
+
+def validate_title_decisions(decisions, submitted):
+    if not isinstance(decisions, list):
+        return False
+    expected_ids = {item["id"] for item in submitted}
+    valid_decisions = all(
+        isinstance(item, dict) and set(item) == {"id", "classification"}
+        and isinstance(item["id"], str) and item["id"] in expected_ids
+        and isinstance(item["classification"], str)
+        and item["classification"] in {"compatible", "uncertain", "clearly_unrelated"}
+        for item in decisions
+    )
+    ids = [item["id"] for item in decisions] if valid_decisions else []
+    return valid_decisions and len(ids) == len(expected_ids) and set(ids) == expected_ids

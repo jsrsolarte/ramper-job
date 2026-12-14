@@ -233,3 +233,8 @@ OMNIROUTE_ROUTES = {
     ).split(",") if m.strip()))
     for stage in ("profile_evidence", "scoring", "organization", "keywords", "title_preselection")
 }
+# Opt-in only. Aliases such as auto may themselves include the reserve provider.
+OMNIROUTE_PRIMARY_POOL = tuple(dict.fromkeys(
+    route.strip() for route in os.getenv("OMNIROUTE_PRIMARY_POOL", "").split(",") if route.strip()
+))
+OMNIROUTE_BACKUP_MODEL = os.getenv("OMNIROUTE_BACKUP_MODEL", "").strip()

@@ -22,14 +22,11 @@ patches:
         path: /data/OMNIROUTE_BASE_URL
         value: http://omniroute.prod.svc.cluster.local:20128/v1
       - op: add
-        path: /data/OMNIROUTE_PROFILE_EVIDENCE_MODELS
-        value: "groq/openai/gpt-oss-120b,auto"
+        path: /data/OMNIROUTE_PRIMARY_POOL
+        value: "groq/openai/gpt-oss-120b,agy/gemini-3-flash,cf/@cf/mistral/mistral-7b-instruct-v0.2-lora,openrouter/nvidia/nemotron-3-ultra-550b-a55b:free"
       - op: add
-        path: /data/OMNIROUTE_SCORING_MODELS
-        value: "groq/openai/gpt-oss-120b,auto"
-      - op: add
-        path: /data/OMNIROUTE_ORGANIZATION_MODELS
-        value: "groq/openai/gpt-oss-120b,auto"
+        path: /data/OMNIROUTE_BACKUP_MODEL
+        value: "cx/gpt-6.1-terra"
   - target:
       kind: Deployment
       name: ramper-job-web

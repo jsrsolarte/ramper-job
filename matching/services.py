@@ -4,6 +4,7 @@ import logging
 
 from django.db import transaction
 
+from .schemas import validate_title_decisions
 from .client import mark_model_validation, request_model_title_preselection
 from .evidence import PROFILE_EVIDENCE_ANALYSIS_INSTRUCTION, ensure_profile_artifacts
 from .models import (
@@ -207,16 +208,7 @@ def preselect_listing_titles(listings, search_terms):
             kept.extend(batch)
             continue
 
-        expected_ids = {item["id"] for item in submitted}
-        valid_decisions = all(
-            isinstance(item, dict) and set(item) == {"id", "classification"}
-            and isinstance(item["id"], str) and item["id"] in expected_ids
-            and isinstance(item["classification"], str)
-            and item["classification"] in {"compatible", "uncertain", "clearly_unrelated"}
-            for item in decisions
-        )
-        ids = [item["id"] for item in decisions] if valid_decisions else []
-        mark_model_validation(response, valid=valid_decisions and len(ids) == len(expected_ids) and set(ids) == expected_ids)
+        mark_model_validation(response, valid=validate_title_decisions(decisions, submitted))
 
         decisions_by_id = {}
         for decision in decisions:

@@ -45,7 +45,7 @@ def relevant_goals(phrases, vacancy):
     tagged = [(p, _domains(p)) for p in phrases]
     if not any(tags & domains for _, tags in tagged):
         return phrases
-    return [p for p, tags in tagged if not tags or tags & domains]
+    return sorted((p for p, tags in tagged if not tags or tags & domains), key=str.casefold)
 
 
 def individual_work(vacancy):

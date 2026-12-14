@@ -292,6 +292,7 @@ def _analysis_json_schema(rubric_version):
     precision = 0.05
     score_breakdown = {}
     for key, criterion in criteria.items():
+        statuses = [s for s in RUBRIC_STATUSES if s != "no_aplica" or key in ("education", "profile_criteria")]
         score_breakdown[key] = {
             "type": "object",
             "properties": {
@@ -299,7 +300,7 @@ def _analysis_json_schema(rubric_version):
                     "type": "number", "minimum": 0,
                     "maximum": criterion["max_score"], "multipleOf": precision,
                 },
-                "status": {"type": "string", "enum": list(RUBRIC_STATUSES)},
+                "status": {"type": "string", "enum": statuses},
                 "evidence": {"type": "string", "maxLength": 240},
             },
             "required": ["score", "status", "evidence"],

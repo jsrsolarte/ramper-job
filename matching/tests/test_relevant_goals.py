@@ -29,6 +29,10 @@ class RelevantGoalsTests(SimpleTestCase):
             self.assertFalse(result["deductions"])
             self.assertEqual(self.evaluate("Mensajero logístico", self.duties, goals, 13)["score"], 5)
 
+    def test_input_order_is_stable(self):
+        vacancy = {"title": "Mensajero logístico"}
+        self.assertEqual(relevant_goals(self.goals, vacancy), relevant_goals(self.goals[::-1], vacancy))
+
     def test_title_is_insufficient_and_positive_authority_takes_precedence(self):
         for duty, expected in [("", 4), ("Registrar guías sin personal a cargo.", 3),
                                ("Dirigir un equipo y entregar paquetes.", 5)]:
@@ -62,9 +66,9 @@ class RelevantGoalsTests(SimpleTestCase):
                                    remote_ok=False, vacancy=vacancy, prompt="Test", parameters={}, check_level=True)
             args = request.call_args.kwargs
             props = args["json_schema"]["schema"]["properties"]["level_gap"]["properties"]
-            self.assertEqual(props["target"]["enum"], ["", *self.goals[:2]] if admissible else [""])
+            self.assertEqual(props["target"]["enum"], ["", *sorted(self.goals[:2])] if admissible else [""])
             self.assertEqual(props["duty"].get("enum"), None if admissible else [""])
-            self.assertEqual(args["input_data"]["search_phrases"], self.goals[:2])
+            self.assertEqual(args["input_data"]["search_phrases"], sorted(self.goals[:2]))
             self.assertNotIn("fields", args["input_data"]["vacancy"]["quality"])
             self.assertIn("fields", vacancy["quality"])
 
@@ -89,8 +93,16 @@ class DescriptionTests(SimpleTestCase):
                 self.assertNotIn("responsibilities", data["facts"])
                 self.assertEqual(data["facts"]["description"], text)
 
+    def test_duties_without_a_heading(self):
+        for text in ("Recibir mercancía, registrar inventarios y empacar los productos de cada pedido del centro logístico.",
+                     "Dirigir un equipo de doce auxiliares, definir turnos y aprobar presupuestos de distribución."):
+            for source in ("elempleo_co", "magneto_co"):
+                data = _vacancy_facts(Vacancy(source=source, description=text))
+                self.assertTrue(data["quality"]["essential_content_sufficient"])
+
     def test_reject_short_and_advertising(self):
-        for text in ("Entregar pedidos.", "Funciones: " + "vender productos " * 15,
+        for text in ("Somos una empresa con 30 años de experiencia en el mercado y con un equipo de trabajo excepcional.",
+                     "Entregar pedidos.", "Funciones: " + "vender productos " * 15,
                      "Somos una empresa de gran prestigio, con beneficios, oportunidades y muy buen ambiente laboral."):
             self.assertFalse(_vacancy_facts(Vacancy(description=text))["quality"]["essential_content_sufficient"])
 

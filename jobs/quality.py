@@ -27,12 +27,13 @@ def _clean(value, limit=6000):
 _TASK = re.compile(
     r"\b(?:administrar|analizar|apoyar|atender|auditar|asesorar|coordinar|controlar|desarrollar|"
     r"despachar|diseñar|dirigir|ejecutar|elaborar|entregar|gestionar|implementar|liderar|mantener|"
-    r"operar|planificar|programar|realizar|registrar|supervisar|transportar|validar|vender|verificar)"
+    r"empacar|recibir|alistar|cargar|descargar|almacenar|organizar|preparar|distribuir|repartir|"
+    r"aprobar|definir|asignar|operar|planificar|programar|realizar|registrar|supervisar|transportar|validar|vender|verificar)"
     r"(?=\s+(?:\w+\s+){0,2}\w{4,}\b)", re.I,
 )
 _REQUIREMENT = re.compile(
-    r"\b(?:\d+|un|dos|tres|cuatro|cinco)\s+(?:años?|mes(?:es)?)\s+de experiencia\b|"
-    r"\b(?:requiere|exige|indispensable|obligatorio|experiencia en|profesional en|t[eé]cnico en)\s+\w+", re.I,
+    r"\b(?:\d+|un|dos|tres|cuatro|cinco)\s+(?:años?|mes(?:es)?)\s+de experiencia\b(?! en el mercado)|"
+    r"\b(?:se requiere|se exige|indispensable|obligatorio|experiencia en|profesional en|t[eé]cnico en)\s+(?!el mercado\b)\w+", re.I,
 )
 _SECTION = re.compile(r"\b(?:funciones|responsabilidades|requisitos|experiencia requerida)\s*:", re.I)
 

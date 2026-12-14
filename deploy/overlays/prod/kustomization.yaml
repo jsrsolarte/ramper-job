@@ -80,3 +80,11 @@ images:
   - name: ramper-job
     newName: ghcr.io/jsrsolarte/ramper-job
     newTag: c3d897ada589ac18da5af0b915d739a23b5f4693
+
+replicas:
+  - name: ramper-job-web
+    count: 0
+  - name: ramper-job-worker
+    count: 0
+  - name: ramper-job-beat
+    count: 0

@@ -69,4 +69,4 @@ patches:
 images:
   - name: ramper-job
     newName: ghcr.io/jsrsolarte/ramper-job
-    newTag: 7ac12ba00991a608537bd1862c4c2b3c5684f97a
+    newTag: 589dcc91c05285bf8c024dfbfaeb7b3989d921b8

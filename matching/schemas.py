@@ -75,6 +75,32 @@ _LEADS_TEAM = re.compile(
 )
 
 
+_SENIORITY_PENALTY = re.compile(
+    r"\b(?:sobrecu?alific(?:ad[oa]s?|aci[oó]n)|"
+    r"trayectoria superior|nivel jer[aá]rquico|perfil superior|overqualified|overqualification)\b", re.I,
+)
+_LEVEL_CONFLICT = re.compile(
+    r"\b(?:subordinad[oa]s?|bajo supervisi[oó]n|sin personal a cargo|busca liderar|"
+    r"exige liderazgo|nivel de autonom[ií]a|menor autonom[ií]a|conflicto de nivel)\b", re.I,
+)
+
+
+def validate_explicit_target(result, phrases, vacancy):
+    """Reject a seniority objection, never award points for a title alone."""
+    title = str(vacancy.get("title") or "").strip().casefold()
+    if not title or _LEADERSHIP_GOAL.search(title) or not any(
+        phrase.strip().casefold() == title for phrase in phrases
+    ):
+        return
+    alignment = result["score_breakdown"]["alignment"]
+    gaps = " ".join(result["gaps"])
+    explanation = alignment["evidence"] + " " + gaps
+    if _SENIORITY_PENALTY.search(gaps) or (
+        alignment["score"] < 1 and (_SENIORITY_PENALTY.search(explanation) or _LEVEL_CONFLICT.search(explanation))
+    ):
+        raise InvalidAnalysisError("analysis.level.explicit_target", "La objeción de nivel contradice la meta elegida.")
+
+
 def _explicit_subordination(phrases, duties):
     """Recover an omitted citation only from two nearby, independent signals."""
     if not phrases or not all(_LEADERSHIP_GOAL.search(phrase) for phrase in phrases):

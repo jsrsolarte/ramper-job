@@ -75,12 +75,17 @@ def request_model_analysis(
         }
         schema["schema"]["required"].append("level_gap")
         title = str(vacancy.get("title") or "").strip().casefold()
-        if title and any(title == phrase.strip().casefold() for phrase in search_phrases):
+        selected = next((phrase for phrase in search_phrases if phrase.strip().casefold() == title), None)
+        if title and selected:
+            # Keep the original profile intact. Other titles are alternative searches.
+            search_phrases = [selected]
             prompt += (
                 "\n\nEl título coincide exactamente con una meta elegida. No penalices el nivel, "
                 "la supervisión ni una trayectoria superior en ningún criterio. Usa alignment=1 "
                 "con status cumple salvo conflicto funcional concreto. Explica cualquier carencia "
-                "real sin inferir falta de interés por el cargo. Responde en español."
+                "real sin inferir falta de interés por el cargo. La persona acepta el nivel ofertado. "
+                "No menciones rangos previos en gaps. Si no hay brechas devuelve gaps vacío. "
+                "Responde en español."
             )
     return _request_model_json(
         prompt=prompt,
@@ -389,9 +394,14 @@ def _validate_content(stage, content, data):
         validate_profile_artifacts(content, list(data["fragments"].values()))
     elif stage == "scoring":
         rubric = data["matching_parameters"].get("rubric") or {}
-        validate_analysis(content, search_phrases=data["search_phrases"],
-                          vacancy_facts=data["vacancy"] if "level_gap" in data["response_format"] else None,
-                          critical_deduction=rubric.get("critical_requirement_deduction"))
+        result = validate_analysis(
+            content, search_phrases=data["search_phrases"],
+            vacancy_facts=data["vacancy"] if "level_gap" in data["response_format"] else None,
+            critical_deduction=rubric.get("critical_requirement_deduction"),
+        )
+        if "level_gap" in data["response_format"]:
+            from .schemas import validate_explicit_target
+            validate_explicit_target(result, data["search_phrases"], data["vacancy"])
     elif stage == "organization":
         validate_organization(content)
     elif stage == "keywords":

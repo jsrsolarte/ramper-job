@@ -123,4 +123,22 @@ class PoolTests(TestCase):
         for goals in (["Coordinador", "Asesor"], ["Asesor", "Coordinador"], ["Coordinador"]):
             client.request_model_analysis(profile_evidence=[], search_phrases=goals, locations=[],
                 remote_ok=False, vacancy={"title": " ASESOR "}, prompt="Test", parameters={}, check_level=True)
+            self.assertEqual(request.call_args.kwargs["input_data"]["search_phrases"], ["Asesor"] if "Asesor" in goals else goals)
             self.assertEqual("coincide exactamente" in request.call_args.kwargs["prompt"], "Asesor" in goals)
+
+    @patch("matching.client.requests.post")
+    def test_false_seniority_penalty_retries_but_real_skill_gap_remains(self, post):
+        from .test_star_rubric_schema import StarRubricSchemaTests
+        invalid = StarRubricSchemaTests().payload()
+        invalid["level_gap"] = {"target": "", "duty": ""}
+        invalid["score_breakdown"]["alignment"].update(
+            score=0, status="contradicho", evidence="El perfil busca liderar y la oferta es subordinada.")
+        valid = StarRubricSchemaTests().payload()
+        valid["level_gap"] = {"target": "", "duty": ""}
+        valid["score_breakdown"]["skills"].update(score=1, status="parcial", evidence="Falta Excel")
+        valid["gaps"] = ["Falta Excel"]
+        post.side_effect = [reply(invalid), reply(valid)]
+        result = client.request_model_analysis(profile_evidence=[], search_phrases=["Gerente", "Asesor"],
+            locations=[], remote_ok=False, vacancy={"title": "Asesor"}, prompt="Test", parameters={}, check_level=True)
+        self.assertEqual(result.content, valid)
+        self.assertEqual(post.call_count, 2)

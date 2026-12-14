@@ -369,7 +369,11 @@ def _request_model_json(*, prompt: str, input_data: dict, temperature: float, js
         return _request_route(model=choose_route(stage), **request)
 
     request["require_facts"] = require_facts
-    primary = primary_route(stage)
+    input_bytes = 0
+    if stage == "scoring":
+        messages = _messages(prompt, input_data)
+        input_bytes = sum(len(message["content"].encode("utf-8")) for message in messages)
+    primary = primary_route(stage, input_bytes=input_bytes)
     if primary:
         try:
             return _validated_attempt(model=primary, kind="initial", **request)
@@ -424,6 +428,13 @@ def _validate_content(stage, content, data):
             raise InvalidAnalysisError("analysis.titles.invalid", "Clasificación de títulos inválida.")
 
 
+def _messages(prompt, input_data):
+    return [
+        {"role": "system", "content": "\n\n".join((prompt, JSON_OUTPUT_INSTRUCTION))},
+        {"role": "user", "content": json.dumps(input_data, ensure_ascii=False)},
+    ]
+
+
 def _request_route(*, model, prompt, input_data, temperature, json_schema, stage,
                    operation_id, kind="initial", bounded=False):
     base_url = settings.OMNIROUTE_BASE_URL.strip()
@@ -436,13 +447,7 @@ def _request_route(*, model, prompt, input_data, temperature, json_schema, stage
     payload = {
         "model": model,
         "max_tokens": output_token_limit,
-        "messages": [
-            {"role": "system", "content": "\n\n".join((prompt, JSON_OUTPUT_INSTRUCTION))},
-            {
-                "role": "user",
-                "content": json.dumps(input_data, ensure_ascii=False),
-            },
-        ],
+        "messages": _messages(prompt, input_data),
         "temperature": temperature,
     }
     if stage in {"profile_evidence", "scoring", "organization"}:

@@ -142,3 +142,23 @@ class PoolTests(TestCase):
             locations=[], remote_ok=False, vacancy={"title": "Asesor"}, prompt="Test", parameters={}, check_level=True)
         self.assertEqual(result.content, valid)
         self.assertEqual(post.call_count, 2)
+
+    @override_settings(OMNIROUTE_PRIMARY_POOL=("groq/openai/gpt-oss-120b", "agy/test"))
+    @patch("matching.gateway.random.choice", side_effect=lambda routes: routes[0])
+    def test_large_score_skips_only_the_measured_route(self, choose):
+        limit = gateway.GROQ_SCORE_INPUT_BYTES
+        self.assertEqual(gateway.primary_route("scoring", input_bytes=limit), "groq/openai/gpt-oss-120b")
+        self.assertEqual(gateway.primary_route("scoring", input_bytes=limit + 1), "agy/test")
+        self.assertEqual(gateway.primary_route("profile_evidence", input_bytes=limit + 1), "groq/openai/gpt-oss-120b")
+        with self.settings(OMNIROUTE_PRIMARY_POOL=("groq/openai/gpt-oss-120b",)):
+            self.assertIsNone(gateway.primary_route("scoring", input_bytes=limit + 1))
+
+    @override_settings(OMNIROUTE_PRIMARY_POOL=("groq/openai/gpt-oss-120b", "agy/test"))
+    @patch("matching.client._validated_attempt")
+    def test_size_uses_utf8_bytes_without_removing_evidence(self, attempt):
+        facts = [{"source_excerpt": "á" * 11000}]
+        client.request_model_analysis(profile_evidence=facts, search_phrases=[], locations=[],
+            remote_ok=False, vacancy={}, prompt="Prueba", parameters={})
+        attempt.assert_called_once()
+        self.assertEqual(attempt.call_args.kwargs["model"], "agy/test")
+        self.assertEqual(attempt.call_args.kwargs["input_data"]["profile_evidence"], facts)

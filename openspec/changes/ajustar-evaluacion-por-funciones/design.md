@@ -12,3 +12,7 @@ Las reglas léxicas no cubren todos los sinónimos. No inferir subordinación de
 
 ## Migration Plan
 Versionar prompt y extractor. La lectura de notas previas se conserva. Probar en staging sin modificar producción.
+
+## Presupuesto de la ruta de Groq
+
+En staging la entrada de 16 752 bytes llegó al modelo y la de 30 207 devolvió HTTP 413. Se usa 20 KiB como umbral preventivo de selección, no como garantía del proveedor. La heurística mide exclusivamente el contenido de los mensajes, sin el esquema. No se recortan hechos ni se modifica el máximo de salida.

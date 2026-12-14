@@ -61,19 +61,43 @@ _SUBORDINATION = re.compile(
 )
 
 
+_SUPERVISED = re.compile(
+    r"\b(?:siguiendo (?:las )?instrucciones|bajo (?:la )?supervisi[oó]n directa|"
+    r"reporta al (?:supervisor|coordinador|jefe)|revisi[oó]n de un tutor)\b", re.I,
+)
+_NO_AUTHORITY = re.compile(
+    r"\b(?:sin (?:personal a cargo|personal ni decisiones|autonom[ií]a|mando)|"
+    r"no decide [^.]{1,60} ni coordina personas)\b", re.I,
+)
+_LEADS_TEAM = re.compile(
+    r"\b(?:liderar?|dirigir|dirige|supervisar?|coordinar?)\s+(?:a\s+)?(?:un\s+|el\s+|\d+\s+)?"
+    r"(?:equipo|personal|vendedores|asesores|ingenieros|centros)\b", re.I,
+)
+
+
+def _explicit_subordination(phrases, duties):
+    """Recover an omitted citation only from two nearby, independent signals."""
+    if not phrases or not all(_LEADERSHIP_GOAL.search(phrase) for phrase in phrases):
+        return None
+    for text in duties:
+        supervision = _SUPERVISED.search(text)
+        authority = _NO_AUTHORITY.search(text)
+        if not supervision or not authority:
+            continue
+        start = min(supervision.start(), authority.start())
+        end = max(supervision.end(), authority.end())
+        if end - start <= 240:
+            return {"target": phrases[0], "duty": text[max(0, end - 240):end]}
+    return None
+
+
 def _verified_level_gap(gap, alignment, phrases, vacancy):
     """Only a cited leadership preference and a cited duty can justify a ceiling."""
     if not isinstance(gap, dict) or set(gap) != {"target", "duty"}:
         raise InvalidAnalysisError("analysis.level.schema", "Formato de nivel inválido.")
-    if gap == {"target": "", "duty": ""}:
-        return None
     target, duty = gap["target"], gap["duty"]
-    duties = [vacancy.get(key) for key in ("responsibilities", "description")]
-    if (alignment["status"] != "contradicho" or not isinstance(target, str)
-            or not target.strip() or len(target) > 240 or target not in phrases
-            or not isinstance(duty, str) or not 12 <= len(duty.strip()) <= 240
-            or not any(isinstance(text, str) and duty in text for text in duties)):
-        raise InvalidAnalysisError("analysis.level.evidence", "El desajuste de nivel no tiene citas verificables.")
+    duties = [vacancy[key] for key in ("responsibilities", "description")
+              if isinstance(vacancy.get(key), str)]
     # A title alone never establishes subordination. An explicit interest
     # in this exact role takes precedence over another search alternative.
     title = str(vacancy.get("title") or "").strip().casefold()
@@ -83,6 +107,15 @@ def _verified_level_gap(gap, alignment, phrases, vacancy):
     if (quality.get("essential_content_sufficient") is False
             or {"responsibilities", "description"}.intersection(quality.get("truncated_fields", []))):
         return None
+    if any(_LEADS_TEAM.search(text) for text in duties):
+        return None
+    if gap == {"target": "", "duty": ""}:
+        return _explicit_subordination(phrases, duties)
+    if (alignment["status"] != "contradicho" or not isinstance(target, str)
+            or not target.strip() or len(target) > 240 or target not in phrases
+            or not isinstance(duty, str) or not 12 <= len(duty.strip()) <= 240
+            or not any(isinstance(text, str) and duty in text for text in duties)):
+        raise InvalidAnalysisError("analysis.level.evidence", "El desajuste de nivel no tiene citas verificables.")
     if not _LEADERSHIP_GOAL.search(target) or not _SUBORDINATION.search(duty):
         raise InvalidAnalysisError("analysis.level.uncertain", "La cita no acredita una diferencia de responsabilidad.")
     return gap
@@ -107,18 +140,30 @@ def validate_analysis(payload: dict, *, rubric_version: int = RUBRIC_VERSION,
         {"requirement": item["requirement"], "evidence": item["evidence"], "points": deduction_per_requirement}
         for item in critical_requirements if item["status"] == "contradicho"
     ]
+    gaps = _string_list(payload.get("gaps"), "brechas")
+    gap = None
+    if vacancy_facts is not None:
+        alignment = score_breakdown["alignment"]
+        gap = _verified_level_gap(payload.get("level_gap"), alignment, search_phrases, vacancy_facts)
+        if gap and not payload["level_gap"]["target"]:
+            explanation = f'Buscas {gap["target"]}. La oferta indica «{gap["duty"]}».'
+            alignment.update(score=Decimal("0"), status="contradicho", evidence=explanation[:240])
+            gaps = [explanation[:220], *gaps[:2]]
+        elif not gap and search_phrases and all(_LEADERSHIP_GOAL.search(p) for p in search_phrases):
+            # A generic commercial title cannot establish authority on its own.
+            title = str(vacancy_facts.get("title") or "")
+            duties = str(vacancy_facts.get("responsibilities") or vacancy_facts.get("description") or "")
+            if not _LEADERSHIP_GOAL.search(title) and not _LEADS_TEAM.search(duties):
+                gaps = ["Confirma el alcance de las decisiones y la responsabilidad sobre el equipo.", *gaps[:2]]
     raw_total = sum((item["score"] for item in score_breakdown.values()), Decimal("0.0"))
     # Retain precision for audit, but make every eligibility decision on visible stars.
     raw_score = max(Decimal("0"), min(Decimal("5"), raw_total - sum(
         (item["points"] for item in deductions), Decimal("0.0")
     )))
     level_limit = None
-    if vacancy_facts is not None:
-        gap = _verified_level_gap(payload.get("level_gap"), score_breakdown["alignment"],
-                                  search_phrases, vacancy_facts)
-        if gap and raw_score > LEVEL_LIMIT:
-            level_limit = {**gap, "before": float(raw_score), "maximum": float(LEVEL_LIMIT)}
-            raw_score = LEVEL_LIMIT
+    if gap and raw_score > LEVEL_LIMIT:
+        level_limit = {**gap, "before": float(raw_score), "maximum": float(LEVEL_LIMIT)}
+        raw_score = LEVEL_LIMIT
     total = rounded_star_score(raw_score)
     return {
         "score": total,
@@ -128,7 +173,7 @@ def validate_analysis(payload: dict, *, rubric_version: int = RUBRIC_VERSION,
         "critical_requirements": critical_requirements,
         "deductions": deductions,
         "reasons": _string_list(payload.get("reasons"), "razones"),
-        "gaps": _string_list(payload.get("gaps"), "brechas"),
+        "gaps": gaps,
     }
 
 

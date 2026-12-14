@@ -93,3 +93,43 @@ class StarRubricSchemaTests(SimpleTestCase):
                 validate_analysis(data, search_phrases=["Coordinación comercial"],
                                   vacancy_facts={"responsibilities": duty})
             self.assertEqual(caught.exception.code, "analysis.level.uncertain")
+
+    def test_missing_model_citation_needs_two_signals_and_only_leadership_goals(self):
+        data = self.payload()
+        data["level_gap"] = {"target": "", "duty": ""}
+        duty = "Atender compradores. Reporta al coordinador, sin personal a cargo."
+        vacancy = {"title": "Asesor comercial", "description": duty}
+        goals = ["Coordinación comercial", "Jefatura de ventas"]
+        result = validate_analysis(data, search_phrases=goals, vacancy_facts=vacancy)
+        self.assertEqual(result["score"], Decimal("2.5"))
+        self.assertIn(result["level_limit"]["duty"], duty)
+        self.assertEqual(result["score_breakdown"]["alignment"]["score"], 0)
+        for alternatives, text in [
+            (goals + ["Ventas en tienda"], duty), (goals, "Reporta al coordinador."),
+            (goals, "Gestionar ventas y registrar datos en CRM."),
+            (goals, "Dirigir un equipo de ventas. " + duty),
+        ]:
+            result = validate_analysis(data, search_phrases=alternatives,
+                                       vacancy_facts={**vacancy, "description": text})
+            self.assertIsNone(result["level_limit"])
+            self.assertEqual(result["score"], 5)
+
+    def test_title_does_not_override_duties_or_create_a_gap_on_its_own(self):
+        for title, goal, duty, expected in [
+            ("Auxiliar", "Gerencia de distribución",
+             "Registrar guías siguiendo instrucciones del supervisor. Sin personal ni decisiones a cargo.", 2.5),
+            ("Coordinador de transporte", "Jefatura regional",
+             "Registrar guías según guion fijo, sin autonomía, presupuesto ni personal. Reporta al jefe de turno.", 2.5),
+            ("Desarrollador junior", "Líder de ingeniería",
+             "Resolver incidencias siguiendo instrucciones y revisión de un tutor. No decide arquitectura ni coordina personas.", 2.5),
+            ("Asesor", "Jefatura comercial", "Liderar doce vendedores y definir cuotas regionales.", 5),
+            ("Asesor", "Jefatura comercial", "Gestionar cuentas en CRM.", 5),
+        ]:
+            with self.subTest(title=title, duty=duty):
+                data = self.payload()
+                data["level_gap"] = {"target": "", "duty": ""}
+                result = validate_analysis(data, search_phrases=[goal],
+                                           vacancy_facts={"title": title, "responsibilities": duty})
+                self.assertEqual(result["score"], expected)
+                if duty == "Gestionar cuentas en CRM.":
+                    self.assertIn("Confirma", result["gaps"][0])

@@ -430,7 +430,39 @@ def _validate_content(stage, content, data):
             raise InvalidAnalysisError("analysis.titles.invalid", "Clasificación de títulos inválida.")
 
 
+def _compact_score_input(data):
+    """Transport only. Keep every literal excerpt, ID and non-redundant fact."""
+    from .evidence import normalized_text
+
+    facts = data.get("profile_evidence")
+    if not facts:
+        return data
+    groups = {}
+    rows = []
+    for fact in facts:
+        row = fact.copy()
+        excerpt = row.get("source_excerpt")
+        if excerpt:
+            if row.get("statement") == excerpt:
+                row.pop("statement")
+            # Older extractors may include non-literal terms. Preserve those.
+            text = normalized_text(excerpt)
+            if all(normalized_text(term) in text for term in row.get("normalized_terms") or []):
+                row.pop("normalized_terms", None)
+            for key in ("period", "metrics"):
+                if row.get(key) == "":
+                    row.pop(key)
+        category = row.get("category")
+        if category and row.get("criteria"):
+            if groups.setdefault(category, row["criteria"]) == row["criteria"]:
+                row.pop("criteria")
+        rows.append(row)
+    return {**data, "profile_evidence": rows, **({"criteria_by_category": groups} if groups else {})}
+
+
 def _messages(prompt, input_data):
+    if "matching_parameters" in input_data and "score_breakdown" in input_data.get("response_format", {}):
+        input_data = _compact_score_input(input_data)
     return [
         {"role": "system", "content": "\n\n".join((prompt, JSON_OUTPUT_INSTRUCTION))},
         {"role": "user", "content": json.dumps(

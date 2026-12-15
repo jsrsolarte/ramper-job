@@ -201,7 +201,55 @@ def _declared_mismatch(gaps):
                for gap in gaps for clause in re.split(r"[.;!?\n]", gap))
 
 
-def _score_limit(requirements, uncertain, individual, mismatch, incomplete):
+# Only downgrade an explicit description of missing proof. An actual refusal,
+# negative declaration or incompatible constraint still supports a deduction.
+_MISSING_PROOF = re.compile(
+    r"\b(?:sin (?:evidencia|constancia|registro|pruebas?|soporte)|"
+    r"(?:ausencia|falta) de (?:evidencia|constancia|registro|pruebas?|soporte)|"
+    r"no (?:hay|existe|tiene|cuenta con|se encuentra) (?:\w+ ){0,2}(?:evidencia|constancia|registro|mención|información)|"
+    r"no (?:se )?(?:consta|figura|aparece|menciona|evidencia|registra|acredita|indica|especifica|"
+    r"documenta|reporta|demuestra|observa|detalla|incluye|describe|verifica|señala|encuentra)n?|"
+    r"no (?:acreditad|documentad|mencionad|demostrad|verificad|registrad)[oa]s?|"
+    r"not (?:mentioned|documented|listed)|no evidence)\b", re.I,
+)
+_EXPLICIT_CONFLICT = re.compile(
+    r"\b(?:no (?:pued[eo]|acept[ao]|dispone de|tiene|posee|cuenta con|está disponible)(?! (?:evidencia|constancia|registro|pruebas?|soporte|información)\b)|"
+    r"(?:disponibilidad|jornada|turno) (?:solo|exclusiv\w*|únicamente)|"
+    r"(?:solo|únicamente) (?:disponibilidad|jornada|turno)|rechaza|incompatible con|"
+    r"(?:licencia|certificado|permiso) (?:vencid[oa]|caducad[oa]|revocad[oa]))\b", re.I,
+)
+_SCOPE_DIFFERENCE = re.compile(
+    r"\b(?:nivel (?:directivo|gerencial|jerárquico) (?:alto|superior) (?:frente|respecto) al? "
+    r"(?:alcance|cargo|puesto|rol|nivel)|(?:seniority|jerarquía|nivel) superior al "
+    r"(?:alcance|rango|nivel|puesto|cargo))\b", re.I,
+)
+_FUNCTIONAL_GAP = re.compile(
+    r"\b(?:desajuste (?:funcional|de funciones)|"
+    r"(?:funciones|responsabilidades) (?:incompatibles|ajenas) (?:con|a))\b", re.I,
+)
+
+
+def _normalize_contradictions(requirements):
+    for item in requirements:
+        evidence = item["evidence"]
+        if (item["status"] == "contradicho" and _MISSING_PROOF.search(evidence)
+                and not _EXPLICIT_CONFLICT.search(evidence)):
+            item.update(status="sin_evidencia", original_status="contradicho")
+
+
+def _material_gap(gaps, accepted):
+    for gap in gaps:
+        for clause in re.split(r"[.;!?\n]|\b(?:pero|aunque|sin embargo)\b", gap, flags=re.I):
+            if _UNCERTAIN_GAP.search(clause):
+                continue
+            if _FUNCTIONAL_GAP.search(clause):
+                return True
+            if not accepted and (_LEVEL_MISMATCH.search(clause) or _SCOPE_DIFFERENCE.search(clause)):
+                return True
+    return False
+
+
+def _score_limit(requirements, uncertain, individual, mismatch, incomplete, material_gap):
     missing = [item for item in requirements if item["status"] == "sin_evidencia"]
     if any(item["status"] == "contradicho" for item in requirements):
         return Decimal("2.5"), "contradiction", "La evidencia contradice un requisito obligatorio."
@@ -215,6 +263,9 @@ def _score_limit(requirements, uncertain, individual, mismatch, incomplete):
         return Decimal("3"), "multiple", "Falta acreditar dos o más requisitos obligatorios."
     if missing:
         return Decimal("3.5"), "missing", "Falta acreditar un requisito obligatorio."
+    if material_gap:
+        return (Decimal("4"), "declared_gap",
+                "El análisis señala una brecha de nivel o funciones que impide confirmar un ajuste pleno.")
     if incomplete:
         return Decimal("4"), "duties", "La ficha no permite verificar las funciones completas del cargo."
     if uncertain:
@@ -237,6 +288,8 @@ def validate_analysis(payload: dict, *, rubric_version: int = RUBRIC_VERSION, pr
     if prompt_version >= 13:
         critical_requirements = [item for item in critical_requirements
                                  if not _OPTIONAL.search(item["requirement"])]
+    if prompt_version >= 16:
+        _normalize_contradictions(critical_requirements)
     if critical_deduction is None:
         critical_deduction = "1.0"
     deduction_per_requirement = Decimal(str(critical_deduction))
@@ -245,6 +298,9 @@ def validate_analysis(payload: dict, *, rubric_version: int = RUBRIC_VERSION, pr
         for item in critical_requirements if item["status"] == "contradicho"
     ]
     gaps = _string_list(payload.get("gaps"), "brechas")
+    title = str((vacancy_facts or {}).get("title") or "").strip().casefold()
+    accepted = title and any(title == phrase.strip().casefold() for phrase in search_phrases)
+    material_gap = prompt_version >= 16 and _material_gap(gaps, accepted)
     gap = None
     uncertain = individual = mismatch = incomplete = False
     if prompt_version >= 15 and vacancy_facts and ("quality" in vacancy_facts or vacancy_facts.get("requirements")):
@@ -291,7 +347,9 @@ def validate_analysis(payload: dict, *, rubric_version: int = RUBRIC_VERSION, pr
         level_limit = {**gap, "before": float(raw_score), "maximum": float(LEVEL_LIMIT)}
         raw_score = LEVEL_LIMIT
     score_limit = None
-    limit = _score_limit(critical_requirements, uncertain, individual, mismatch, incomplete) if prompt_version >= 13 else None
+    limit = _score_limit(
+        critical_requirements, uncertain, individual, mismatch, incomplete, material_gap,
+    ) if prompt_version >= 13 else None
     if limit and raw_score > limit[0]:
         maximum, code, explanation = limit
         score_limit = {"before": float(raw_score), "maximum": float(maximum),

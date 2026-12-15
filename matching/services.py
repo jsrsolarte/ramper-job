@@ -74,6 +74,14 @@ ROLE_SCOPE_INSTRUCTION = (
     "subordinada. En cualquier otro caso devuelve ambas cadenas vacías."
 )
 
+CONSISTENCY_INSTRUCTION = (
+    "Sin mención, sin certificado acreditado o experiencia en otro ámbito significa sin_evidencia. "
+    "Para contradicho cita el hecho incompatible, por ejemplo disponibilidad solo diurna ante turno "
+    "nocturno obligatorio. No confundas ausencia con negativa explícita. Si hay una brecha real de "
+    "funciones o nivel explícala en gaps y reduce alignment incluso con mando parcial. No inventes "
+    "brechas por antigüedad ni añadas frases de relleno si no las hay. Justifica cada estado."
+)
+
 DUTY_INSTRUCTION = (
     "Distingue tareas asignadas en requirements de experiencia previa y mínimos. Sin funciones "
     "verificables indica la incertidumbre. Si solo se busca mando y el trabajo es individual, "
@@ -187,6 +195,7 @@ def get_active_matching_config():
             LIMITS_INSTRUCTION,
             RELEVANT_GOALS_INSTRUCTION,
             DUTY_INSTRUCTION,
+            CONSISTENCY_INSTRUCTION,
         ),
         organization_prompt=_versioned_prompt(
             config.organization_prompt if config else DEFAULT_ORGANIZATION_PROMPT,

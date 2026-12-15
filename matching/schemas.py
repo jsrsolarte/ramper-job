@@ -279,7 +279,7 @@ def validate_analysis(payload: dict, *, rubric_version: int = RUBRIC_VERSION, pr
                 )
             else:
                 uncertain = not _LEADERSHIP_GOAL.search(title) and not _LEADS_TEAM.search(duties)
-            if uncertain or individual:
+            if (uncertain or individual) and not mismatch:
                 gaps = ["Confirma el alcance de las decisiones y la responsabilidad sobre el equipo.", *gaps[:2]]
     raw_total = sum((item["score"] for item in score_breakdown.values()), Decimal("0.0"))
     # Retain precision for audit, but make every eligibility decision on visible stars.

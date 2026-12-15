@@ -44,6 +44,8 @@ def relevant_goals(phrases, vacancy):
     if exact:
         return exact
     domains = _domains(title) or _domains(vacancy.get("responsibilities") or vacancy.get("description") or "")
+    if not domains and (vacancy.get("quality") or {}).get("duty_sources"):
+        domains = _domains(" ".join(duty_clauses(vacancy, "requirements")))
     tagged = [(p, _domains(p)) for p in phrases]
     if not any(tags & domains for _, tags in tagged):
         return phrases

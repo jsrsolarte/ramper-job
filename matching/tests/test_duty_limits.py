@@ -22,6 +22,7 @@ class DutyTests(SimpleTestCase):
         if truncated:
             facts["quality"]["truncated_fields"] = ["requirements"]
         payload = fixtures.StarRubricSchemaTests().payload()
+        payload["level_gap"] = {"target": "", "duty": ""}
         payload["gaps"] = [gap] if gap else []
         return validate_analysis(payload, prompt_version=version, vacancy_facts=facts, search_phrases=goals)
 
@@ -32,6 +33,11 @@ class DutyTests(SimpleTestCase):
         self.assertEqual(self.evaluate(self.work, goals=["Mensajero logístico"], truncated=True)["score"], 4)
         self.assertEqual(self.evaluate(self.work + " Dirigir un equipo de diez personas.")["score"], 5)
         self.assertEqual(self.evaluate(self.minimum + " Funciones: " + self.work)["score"], 3)
+
+    def test_requirements_disambiguate_generic_title(self):
+        result = self.evaluate("Monitorear rutas de distribución y registrar entregas de mercancías de lunes a sábado.",
+                               title="Monitor remoto de oficina")
+        self.assertEqual(result["score"], 3)
 
     def test_minimums_are_not_duties(self):
         for text in [self.minimum, "Experiencia en entregar pedidos. " + self.minimum,

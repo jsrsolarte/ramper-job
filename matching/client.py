@@ -414,7 +414,7 @@ def _validate_content(stage, content, data):
     elif stage == "scoring":
         rubric = data["matching_parameters"].get("rubric") or {}
         result = validate_analysis(
-            content, search_phrases=data["search_phrases"],
+            content, search_phrases=data["search_phrases"], profile_evidence=data.get("profile_evidence", []),
             vacancy_facts=data["vacancy"] if "level_gap" in data["response_format"] else None,
             critical_deduction=rubric.get("critical_requirement_deduction"),
         )

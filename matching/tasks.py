@@ -17,7 +17,7 @@ from matching.models import AICallAttempt, AnalysisSourceQuery, PROMPT_VERSION, 
 from matching.schemas import InvalidAnalysisError, save_provisional_analysis, save_validated_analysis, save_validated_organization
 from matching.services import (
     EXPLICIT_TARGET_INSTRUCTION, LEVEL_CERTAINTY_INSTRUCTION, LIMITS_INSTRUCTION,
-    CONSISTENCY_INSTRUCTION, DUTY_INSTRUCTION, RELEVANT_GOALS_INSTRUCTION, ROLE_SCOPE_INSTRUCTION, get_active_matching_config, rubric_prompt,
+    CONFLICT_QUOTE_INSTRUCTION, CONSISTENCY_INSTRUCTION, DUTY_INSTRUCTION, RELEVANT_GOALS_INSTRUCTION, ROLE_SCOPE_INSTRUCTION, get_active_matching_config, rubric_prompt,
 )
 from matching.evidence import (
     PROFILE_EVIDENCE_ANALYSIS_INSTRUCTION,
@@ -317,6 +317,8 @@ def analyze_vacancy_for_profile(self, analysis_id):
             analysis_prompt += "\n\n" + DUTY_INSTRUCTION
         if analysis.matching_config.prompt_version >= 16 and CONSISTENCY_INSTRUCTION not in analysis_prompt:
             analysis_prompt += "\n\n" + CONSISTENCY_INSTRUCTION
+        if analysis.matching_config.prompt_version >= 17 and CONFLICT_QUOTE_INSTRUCTION not in analysis_prompt:
+            analysis_prompt += "\n\n" + CONFLICT_QUOTE_INSTRUCTION
         prompt = "\n\n".join(part for part in (
             analysis_prompt,
             rubric_prompt(analysis.matching_config.rubric_version),
@@ -336,6 +338,7 @@ def analyze_vacancy_for_profile(self, analysis_id):
         save_validated_analysis(
             analysis, getattr(model_result, "content", model_result),
             quality_context=quality_data["quality"], vacancy_facts=vacancy_data,
+            profile_evidence=selected_evidence,
         )
         mark_model_validation(model_result, valid=True)
         _record_ai_attempt(

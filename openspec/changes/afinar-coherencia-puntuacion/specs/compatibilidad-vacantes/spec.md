@@ -14,3 +14,9 @@ El sistema SHALL preservar las fuentes, identificadores y criterios de los hecho
 #### Scenario: Exceso de tamaño
 - **WHEN** la entrada compacta aún supera el límite de Groq
 - **THEN** se elige otra ruta sin recortar citas.
+
+### Requirement: Cita para una deducción
+Al evaluar el perfil, el sistema SHALL comprobar que la incompatibilidad esté sustentada por una cita de la evidencia seleccionada.
+#### Scenario: Evidencia ajena al requisito
+- **WHEN** la incompatibilidad para una licencia se atribuye a una restricción horaria
+- **THEN** se conserva la explicación para auditoría y no se aplica la deducción.

@@ -93,6 +93,22 @@ class ConsistencyTests(SimpleTestCase):
             if large:
                 self.assertEqual(wire["profile_evidence"][0]["statement"], excerpt)
 
+    def test_contradiction_must_be_grounded_in_a_relevant_restriction(self):
+        facts = [{"id": "f1", "source_excerpt": "Coordiné rutas. No puedo trabajar en jornada nocturna."}]
+        for requirement, evidence, expected in [
+            ("Trabajo nocturno", "No puedo trabajar en jornada nocturna", 2.5),
+            ("Licencia", "No puedo trabajar en jornada nocturna", 3.5),
+            ("Trabajo nocturno", "No puedo trabajar en turnos nocturnos", 3.5),
+            ("Licencia", "No tengo licencia", 3.5),
+            ("Licencia", "Coordiné rutas", 3.5),
+        ]:
+            data = fixtures.StarRubricSchemaTests().payload()
+            data["critical_requirements"] = [
+                dict(requirement=requirement, status="contradicho", evidence=evidence)]
+            result = validate_analysis(data, prompt_version=17, profile_evidence=facts)
+            self.assertEqual(result["score"], expected)
+            self.assertEqual(bool(result["deductions"]), expected == 2.5)
+
     def test_unique_metadata_survives(self):
         row = dict(id="f1", statement="Resumen", source_excerpt="Original", period="2020",
                    normalized_terms=["extra"], metrics="40%", category="skill")

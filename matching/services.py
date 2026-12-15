@@ -74,6 +74,14 @@ ROLE_SCOPE_INSTRUCTION = (
     "subordinada. En cualquier otro caso devuelve ambas cadenas vacías."
 )
 
+CONFLICT_QUOTE_INSTRUCTION = (
+    "Solo para critical_requirements con status contradicho, evidence debe ser exclusivamente una "
+    "cita literal de source_excerpt que demuestre la limitación contraria a ese requisito, sin "
+    "prefijos, identificadores ni comentarios. Por ejemplo, ante trabajo nocturno, copia "
+    "«No puedo trabajar en jornada nocturna» si figura en un hecho. Si no hay tal cita, usa "
+    "sin_evidencia. Nunca uses la experiencia en otro sector como prueba negativa."
+)
+
 CONSISTENCY_INSTRUCTION = (
     "Sin mención, sin certificado acreditado o experiencia en otro ámbito significa sin_evidencia. "
     "Para contradicho cita el hecho incompatible, por ejemplo disponibilidad solo diurna ante turno "
@@ -196,6 +204,7 @@ def get_active_matching_config():
             RELEVANT_GOALS_INSTRUCTION,
             DUTY_INSTRUCTION,
             CONSISTENCY_INSTRUCTION,
+            CONFLICT_QUOTE_INSTRUCTION,
         ),
         organization_prompt=_versioned_prompt(
             config.organization_prompt if config else DEFAULT_ORGANIZATION_PROMPT,

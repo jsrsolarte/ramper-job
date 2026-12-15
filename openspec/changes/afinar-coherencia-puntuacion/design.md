@@ -3,3 +3,6 @@ La clasificación ocurre antes de restar puntos. Una ausencia explícita de evid
 La representación de transporte elimina duplicación y agrupa criterios compartidos. La selección de proveedor mide los mismos bytes UTF-8 que se envían. Si el contenido no cabe, se conserva íntegro y se mantiene la exclusión por tamaño.
 ## Risks
 Los patrones lingüísticos no comprenden todas las paráfrasis. Validar negaciones, límites inferiores, conservación de citas y pesos, cuota y respuesta efectiva. La reversión restaura la imagen anterior y requiere revisar la configuración activa.
+
+## Revisión de staging
+El prompt 16 permitió deducciones improcedentes en los casos de aviación y cirugía. El prompt 17 exige una cita literal del extracto para penalizar incompatibilidad. Validar la restricción y su tema tanto al recibir como al guardar. Una cita omitida o no reconocida mantiene el requisito como pendiente de acreditar. Esta decisión conservadora puede omitir una incompatibilidad expresada mediante una paráfrasis.

@@ -229,12 +229,48 @@ _FUNCTIONAL_GAP = re.compile(
 )
 
 
-def _normalize_contradictions(requirements):
+_RESTRICTION = re.compile(
+    r"\b(?:no (?:tengo|dispongo|cuento con|poseo|pued[eo]|acept[oa]|conozco|estoy disponible)|"
+    r"sin (?:licencia|permiso|disponibilidad|certificación)|"
+    r"(?:solo|únicamente|exclusivamente) (?:puedo|trabajo|acepto|diurn[oa]|nocturn[oa])|"
+    r"(?:inglés|ingl[eé]s nivel|nivel de ingl[eé]s) [abc][12]|"
+    r"(?:licencia|permiso|certificación) (?:está )?(?:vencid[oa]|caducad[oa]|revocad[oa]))\b", re.I,
+)
+
+
+_TOPICS = tuple(re.compile(pattern, re.I) for pattern in (
+    r"\b(?:turno|horario|diurn|nocturn|noche|jornada|rotativ|madrugada)\w*",
+    r"\b(?:licencia|conduci|pase|permiso)\w*",
+    r"\b(?:viaj|desplaz|traslad)\w*",
+    r"\b(?:ingl[eé]s|english)\b",
+    r"\b(?:certific|diploma|tarjeta profesional)\w*",
+))
+
+
+def _supports_conflict(requirement, evidence, facts):
+    quote = " ".join(evidence.strip(" «»“”\"'").split()).casefold().rstrip(".")
+    if len(quote) < 8 or not (_EXPLICIT_CONFLICT.search(quote) or _RESTRICTION.search(quote)):
+        return False
+    # A schedule restriction cannot prove that a credential is incompatible.
+    topics = [pattern for pattern in _TOPICS if pattern.search(quote)]
+    if topics and not any(pattern.search(requirement) for pattern in topics):
+        return False
+    for fact in facts:
+        text = " ".join(str(fact.get("source_excerpt") or "").split()).casefold()
+        if re.search(r"(?<!\w)" + re.escape(quote) + r"(?!\w)", text):
+            return True
+    return False
+
+
+def _normalize_contradictions(requirements, facts):
     for item in requirements:
         evidence = item["evidence"]
-        if (item["status"] == "contradicho" and _MISSING_PROOF.search(evidence)
-                and not _EXPLICIT_CONFLICT.search(evidence)):
-            item.update(status="sin_evidencia", original_status="contradicho")
+        if item["status"] != "contradicho":
+            continue
+        absence = _MISSING_PROOF.search(evidence) and not _EXPLICIT_CONFLICT.search(evidence)
+        if absence or (facts is not None and not _supports_conflict(item["requirement"], evidence, facts)):
+            item.update(status="sin_evidencia", original_status="contradicho",
+                        correction="missing_proof" if absence else "unverified_conflict")
 
 
 def _material_gap(gaps, accepted):
@@ -274,7 +310,7 @@ def _score_limit(requirements, uncertain, individual, mismatch, incomplete, mate
 
 
 def validate_analysis(payload: dict, *, rubric_version: int = RUBRIC_VERSION, prompt_version=PROMPT_VERSION,
-                      critical_deduction=None, search_phrases=(), vacancy_facts=None) -> dict:
+                      critical_deduction=None, search_phrases=(), vacancy_facts=None, profile_evidence=None) -> dict:
     if rubric_version != RUBRIC_VERSION:
         raise InvalidAnalysisError("analysis.rubric.version_unsupported", "La versión de rúbrica solicitada ya no está activa.")
     if not isinstance(payload, dict):
@@ -289,7 +325,7 @@ def validate_analysis(payload: dict, *, rubric_version: int = RUBRIC_VERSION, pr
         critical_requirements = [item for item in critical_requirements
                                  if not _OPTIONAL.search(item["requirement"])]
     if prompt_version >= 16:
-        _normalize_contradictions(critical_requirements)
+        _normalize_contradictions(critical_requirements, profile_evidence if prompt_version >= 17 else None)
     if critical_deduction is None:
         critical_deduction = "1.0"
     deduction_per_requirement = Decimal(str(critical_deduction))
@@ -465,7 +501,7 @@ def _string_list(value, label):
 
 
 @transaction.atomic
-def save_validated_analysis(analysis, payload: dict, *, quality_context=None, vacancy_facts=None):
+def save_validated_analysis(analysis, payload: dict, *, quality_context=None, vacancy_facts=None, profile_evidence=None):
     if analysis.matching_config.rubric_version != RUBRIC_VERSION:
         raise InvalidAnalysisError("analysis.rubric.version_unsupported", "No se pueden guardar análisis con una rúbrica antigua.")
     parameters = analysis.matching_config.parameters or {}
@@ -479,7 +515,7 @@ def save_validated_analysis(analysis, payload: dict, *, quality_context=None, va
         payload,
         rubric_version=analysis.matching_config.rubric_version,
         prompt_version=analysis.matching_config.prompt_version,
-        critical_deduction=deduction,
+        critical_deduction=deduction, profile_evidence=profile_evidence,
         search_phrases=analysis.profile_revision.search_phrases,
         vacancy_facts=vacancy_facts if analysis.matching_config.prompt_version >= 9 else None,
     )

@@ -109,6 +109,22 @@ class ConsistencyTests(SimpleTestCase):
             self.assertEqual(result["score"], expected)
             self.assertEqual(bool(result["deductions"]), expected == 2.5)
 
+    def test_material_conflict_requires_both_sources(self):
+        facts = [{"source_excerpt": "No puedo trabajar en jornada nocturna."}]
+        for requirement, text, expected in [
+            ("Jornada nocturna", "Solo de lunes a sábado.", 5),
+            ("Turnos rotativos", "Solo de lunes a sábado.", 3.5),
+            ("Jornada nocturna", "Se exige jornada nocturna obligatoria.", 2.5),
+        ]:
+            data = fixtures.StarRubricSchemaTests().payload()
+            data["level_gap"] = {"target": "", "duty": ""}
+            data["critical_requirements"] = [
+                dict(requirement=requirement, status="contradicho", evidence=facts[0]["source_excerpt"])]
+            result = validate_analysis(data, profile_evidence=facts, prompt_version=18,
+                                       vacancy_facts={"description": text})
+            self.assertEqual(result["score"], expected)
+            self.assertEqual(bool(result["deductions"]), expected == 2.5)
+
     def test_unique_metadata_survives(self):
         row = dict(id="f1", statement="Resumen", source_excerpt="Original", period="2020",
                    normalized_terms=["extra"], metrics="40%", category="skill")

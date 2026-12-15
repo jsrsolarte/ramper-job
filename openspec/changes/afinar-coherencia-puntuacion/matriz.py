@@ -10,9 +10,9 @@ from matching.models import PROMPT_VERSION, MatchingConfig
 from matching.schemas import validate_analysis
 from matching.services import rubric_prompt
 
-assert PROMPT_VERSION == 17
+assert PROMPT_VERSION == 18
 cfg = MatchingConfig.objects.get(is_active=True)
-assert cfg.prompt_version == 17 and cfg.parameters == MatchingConfig.objects.get(pk=10).parameters
+assert cfg.prompt_version == 18 and cfg.parameters == MatchingConfig.objects.get(pk=10).parameters
 scores = Counter()
 unknown = ["No se menciona la licencia", "Sin evidencia en el sector", "No figura en los anexos",
            "No hay registro de la licencia", "La experiencia no consta", "No se acredita la tarjeta"]
@@ -32,7 +32,7 @@ for source, proof, gap, accepted, low in product(
         for k in ["skills","experience","alignment"]:
             payload["score_breakdown"][k].update(score=0, status="sin_evidencia")
     outcomes = [validate_analysis(payload, prompt_version=v, search_phrases=goals, vacancy_facts=vacancy)
-                for v in (15,17)]
+                for v in (15,18)]
     before, after = outcomes
     expected = 2.5 if proof in conflict else 3.5 if proof in unknown else 4 if gap in gaps[:3] and not accepted else 5
     if low:
@@ -63,7 +63,8 @@ for source, restriction, req in product(["computrabajo_co", "magneto_co", "elemp
     for actual in [restriction, "Asignar turnos y rutas en logística", "No se menciona la licencia"]:
         payload["critical_requirements"] = [dict(requirement=req, status="contradicho", evidence=restriction)]
         vacancy["source"] = source
-        result = validate_analysis(payload, prompt_version=17, search_phrases=goals, vacancy_facts=vacancy,
+        vacancy["requirements"] = req
+        result = validate_analysis(payload, prompt_version=18, search_phrases=goals, vacancy_facts=vacancy,
                                    profile_evidence=[dict(id="f1",source_excerpt=actual)])
         same = any(t in restriction.lower() and t in req.lower() for t in ["nocturn","licencia","viajar"])
         assert bool(result["deductions"]) == (same and actual == restriction)

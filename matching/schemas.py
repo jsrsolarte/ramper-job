@@ -253,6 +253,8 @@ def _supports_conflict(requirement, evidence, facts):
         return False
     # A schedule restriction cannot prove that a credential is incompatible.
     topics = [pattern for pattern in _TOPICS if pattern.search(quote)]
+    if _NIGHTS.search(quote) and not _NIGHTS.search(requirement):
+        return False
     if topics and not any(pattern.search(requirement) for pattern in topics):
         return False
     for fact in facts:
@@ -262,13 +264,24 @@ def _supports_conflict(requirement, evidence, facts):
     return False
 
 
-def _normalize_contradictions(requirements, facts):
+_NIGHTS = re.compile(r"\b(?:nocturn\w*|noches?|trasnoch\w*|madrugadas?)\b", re.I)
+
+
+def _vacancy_text(vacancy):
+    return "\n".join(" ".join(str(vacancy.get(key) or "").split()).casefold()
+                     for key in ("description", "requirements", "responsibilities", "education",
+                                 "experience", "contract_type", "modality"))
+
+
+def _normalize_contradictions(requirements, facts, listing=None):
     for item in requirements:
         evidence = item["evidence"]
         if item["status"] != "contradicho":
             continue
         absence = _MISSING_PROOF.search(evidence) and not _EXPLICIT_CONFLICT.search(evidence)
-        if absence or (facts is not None and not _supports_conflict(item["requirement"], evidence, facts)):
+        requirement = item["requirement"].strip(" «»“”\"'").casefold().rstrip(".")
+        unverified = listing is not None and (not requirement or requirement not in listing)
+        if unverified or absence or (facts is not None and not _supports_conflict(requirement, evidence, facts)):
             item.update(status="sin_evidencia", original_status="contradicho",
                         correction="missing_proof" if absence else "unverified_conflict")
 
@@ -325,7 +338,17 @@ def validate_analysis(payload: dict, *, rubric_version: int = RUBRIC_VERSION, pr
         critical_requirements = [item for item in critical_requirements
                                  if not _OPTIONAL.search(item["requirement"])]
     if prompt_version >= 16:
-        _normalize_contradictions(critical_requirements, profile_evidence if prompt_version >= 17 else None)
+        listing = None
+        if prompt_version >= 18 and profile_evidence is not None and vacancy_facts is not None:
+            listing = _vacancy_text(vacancy_facts)
+            # Days of the week alone never imply night work.
+            if not _NIGHTS.search(listing):
+                critical_requirements = [
+                    item for item in critical_requirements if not _NIGHTS.search(item["requirement"])
+                ]
+        _normalize_contradictions(
+            critical_requirements, profile_evidence if prompt_version >= 17 else None, listing,
+        )
     if critical_deduction is None:
         critical_deduction = "1.0"
     deduction_per_requirement = Decimal(str(critical_deduction))

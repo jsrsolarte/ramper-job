@@ -6,3 +6,5 @@ Los patrones lingüísticos no comprenden todas las paráfrasis. Validar negacio
 
 ## Revisión de staging
 El prompt 16 permitió deducciones improcedentes en los casos de aviación y cirugía. El prompt 17 exige una cita literal del extracto para penalizar incompatibilidad. Validar la restricción y su tema tanto al recibir como al guardar. Una cita omitida o no reconocida mantiene el requisito como pendiente de acreditar. Esta decisión conservadora puede omitir una incompatibilidad expresada mediante una paráfrasis.
+
+La prueba con prompt 17 encontró un turno nocturno inferido solo a partir de los días de reparto. El prompt 18 elimina los ejemplos horarios y pide citar ambos lados de la contradicción. Si no hay mención nocturna se omite el requisito nocturno inventado. La coincidencia literal no garantiza por sí sola una lectura correcta del contexto.

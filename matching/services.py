@@ -74,6 +74,43 @@ ROLE_SCOPE_INSTRUCTION = (
     "subordinada. En cualquier otro caso devuelve ambas cadenas vacías."
 )
 
+_OLD_CONFLICT_QUOTE = (
+    "Solo para critical_requirements con status contradicho, evidence debe ser exclusivamente una "
+    "cita literal de source_excerpt que demuestre la limitación contraria a ese requisito, sin "
+    "prefijos, identificadores ni comentarios. Por ejemplo, ante trabajo nocturno, copia "
+    "«No puedo trabajar en jornada nocturna» si figura en un hecho. Si no hay tal cita, usa "
+    "sin_evidencia. Nunca uses la experiencia en otro sector como prueba negativa."
+)
+
+_OLD_CONSISTENCY = (
+    "Sin mención, sin certificado acreditado o experiencia en otro ámbito significa sin_evidencia. "
+    "Para contradicho cita el hecho incompatible, por ejemplo disponibilidad solo diurna ante turno "
+    "nocturno obligatorio. No confundas ausencia con negativa explícita. Si hay una brecha real de "
+    "funciones o nivel explícala en gaps y reduce alignment incluso con mando parcial. No inventes "
+    "brechas por antigüedad ni añadas frases de relleno si no las hay. Justifica cada estado."
+)
+
+CONFLICT_QUOTE_INSTRUCTION = (
+    "Para contradicho, copia en requirement el requisito obligatorio literal de la vacante y en "
+    "evidence la cita literal de source_excerpt que lo hace incompatible. Sin prefijos ni comentarios. "
+    "Si falta la cita del perfil usa sin_evidencia. Si la vacante no exige esa condición, omítela. "
+    "No conviertas restricciones del CV en exigencias del puesto, ni funciones en requisitos mínimos."
+)
+CONSISTENCY_INSTRUCTION = (
+    "Sin mención, sin certificado acreditado o experiencia en otro ámbito significa sin_evidencia. "
+    "No confundas ausencia con negativa explícita. Si hay una brecha real de funciones o nivel "
+    "explícala en gaps y reduce alignment incluso con mando parcial. No inventes brechas por "
+    "antigüedad ni añadas frases de relleno si no las hay. Justifica cada estado."
+)
+
+
+def _base_analysis_prompt(config):
+    if not config:
+        return DEFAULT_ANALYSIS_PROMPT
+    # Replace only generated instructions from the two staging candidates.
+    return config.analysis_prompt.replace(_OLD_CONFLICT_QUOTE, "").replace(_OLD_CONSISTENCY, "").strip()
+
+
 DUTY_INSTRUCTION = (
     "Distingue tareas asignadas en requirements de experiencia previa y mínimos. Sin funciones "
     "verificables indica la incertidumbre. Si solo se busca mando y el trabajo es individual, "
@@ -170,7 +207,7 @@ def get_active_matching_config():
                 _versioned_prompt(
                     _versioned_prompt(
                         _versioned_prompt(
-                            config.analysis_prompt if config else DEFAULT_ANALYSIS_PROMPT,
+                            _base_analysis_prompt(config),
                             CONCISE_ANALYSIS_INSTRUCTION,
                         ),
                         COMPACT_SCORE_SUMMARY_INSTRUCTION,
@@ -187,6 +224,8 @@ def get_active_matching_config():
             LIMITS_INSTRUCTION,
             RELEVANT_GOALS_INSTRUCTION,
             DUTY_INSTRUCTION,
+            CONSISTENCY_INSTRUCTION,
+            CONFLICT_QUOTE_INSTRUCTION,
         ),
         organization_prompt=_versioned_prompt(
             config.organization_prompt if config else DEFAULT_ORGANIZATION_PROMPT,

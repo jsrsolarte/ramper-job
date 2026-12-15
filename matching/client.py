@@ -396,6 +396,8 @@ def _validated_attempt(*, require_facts, **request):
         if require_facts and not result.content["facts"]:
             raise InvalidSearchKeywordsError("No hay evidencia de la revisión.")
     except (InvalidAnalysisError, InvalidSearchKeywordsError) as exc:
+        if isinstance(exc, InvalidAnalysisError):
+            logger.warning("omniroute_validation_failed stage=%s code=%s", request["stage"], exc.code)
         mark_model_validation(result, valid=False)
         raise OmniRouteError("Respuesta fuera del contrato de la etapa.",
                              category="validation.invalid") from exc
@@ -431,7 +433,9 @@ def _validate_content(stage, content, data):
 def _messages(prompt, input_data):
     return [
         {"role": "system", "content": "\n\n".join((prompt, JSON_OUTPUT_INSTRUCTION))},
-        {"role": "user", "content": json.dumps(input_data, ensure_ascii=False)},
+        {"role": "user", "content": json.dumps(
+            input_data, ensure_ascii=False, separators=(",", ":") if "matching_parameters" in input_data else None,
+        )},
     ]
 
 

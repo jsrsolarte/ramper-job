@@ -7,7 +7,7 @@ import re
 from bs4 import BeautifulSoup
 
 
-EXTRACTOR_VERSION = 2
+EXTRACTOR_VERSION = 3
 FIELD_LIMITS = {
     "title": 400, "company": 300, "location": 500, "description": 6000,
     "salary": 200, "contract_type": 200, "requirements": 2500,
@@ -36,6 +36,34 @@ _REQUIREMENT = re.compile(
     r"\b(?:se requiere|se exige|indispensable|obligatorio|experiencia en|profesional en|t[eé]cnico en)\s+(?!el mercado\b)\w+", re.I,
 )
 _SECTION = re.compile(r"\b(?:funciones|responsabilidades|requisitos|experiencia requerida)\s*:", re.I)
+
+
+_NOT_DUTY = re.compile(
+    r"\b(?:experiencia|conocimientos?|capacidad|habilidad|formaci[oó]n|haber|historial|"
+    r"no|nunca|sin (?:necesidad de|tener que)|deseable|preferiblemente|se valora|aprende a)\b", re.I,
+)
+_ASSIGNMENT = re.compile(r"\b(?:funciones|responsabilidades|tareas|deberá|se encargará de)\s*:?\s*", re.I)
+_OTHER_TASK = re.compile(
+    r"\b(?:vender|entregar|registrar|monitorear|vigilar|impartir|dictar|enseñar|asesorar|empacar|manejar|recoger|"
+    r"clasificar|inspeccionar|contabilizar|tramitar|procesar|revisar)\s+\w+", re.I,
+)
+
+
+def duty_clauses(facts, field):
+    """Retain literal task clauses. Never infer an assignment from a credential."""
+    for clause in re.split(r"[.;!?\n•]", facts.get(field) or ""):
+        if re.search(r"\b(?:no|nunca)\s+(?:deberá|se encargará)", clause, re.I):
+            continue
+        clause = _ASSIGNMENT.split(clause)[-1].strip()
+        if not clause or _NOT_DUTY.search(clause):
+            continue
+        if _TASK.search(clause) or _OTHER_TASK.search(clause):
+            yield clause
+
+
+def duty_sources(facts):
+    return [key for key in ("responsibilities", "description", "requirements")
+            if any(duty_clauses(facts, key))]
 
 
 def _labor_description(text):
@@ -109,6 +137,7 @@ def build_vacancy_facts(vacancy):
         "extractor_version": EXTRACTOR_VERSION,
         "detail_status": "confirmed" if detail_confirmed else "summary_only",
         "essential_content_sufficient": enough_job_content,
+        "duty_sources": duty_sources(facts),
         "essential_content_source": ("sections" if structured else description["source"] if use_description else None),
         "truncated_fields": truncated_fields,
         "conflicts": conflicts,

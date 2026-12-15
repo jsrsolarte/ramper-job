@@ -74,6 +74,13 @@ ROLE_SCOPE_INSTRUCTION = (
     "subordinada. En cualquier otro caso devuelve ambas cadenas vacías."
 )
 
+DUTY_INSTRUCTION = (
+    "Distingue tareas asignadas en requirements de experiencia previa y mínimos. Sin funciones "
+    "verificables indica la incertidumbre. Si solo se busca mando y el trabajo es individual, "
+    "refleja el desfase en alignment y gaps. No deduzcas sobrecalificación de años o estudios "
+    "ni penalices una meta aceptada. Verifica coherencia entre brechas, estados y puntos."
+)
+
 RELEVANT_GOALS_INSTRUCTION = (
     "Evalúa solo las metas pertinentes a las funciones. Una meta docente no implica aceptar reparto. "
     "Si las metas pertinentes exigen mando, la ejecución individual no da alineación plena aunque "
@@ -179,6 +186,7 @@ def get_active_matching_config():
             EXPLICIT_TARGET_INSTRUCTION,
             LIMITS_INSTRUCTION,
             RELEVANT_GOALS_INSTRUCTION,
+            DUTY_INSTRUCTION,
         ),
         organization_prompt=_versioned_prompt(
             config.organization_prompt if config else DEFAULT_ORGANIZATION_PROMPT,

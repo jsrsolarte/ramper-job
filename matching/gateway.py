@@ -233,5 +233,16 @@ def can_fallback(stage, model, exc):
         return False
     if settings.OMNIROUTE_GUARDS and exc.category not in PAUSES and exc.category != "omniroute.cooldown":
         with _available():
-            _store().set(_quality_key(stage, model), 1, ex=300)
+            store = _store()
+            key = _quality_key(stage, model)
+            delay = 300
+            if stage == "scoring" and exc.category in {
+                "validation.invalid", "omniroute.truncated", "omniroute.invalid_json",
+                "omniroute.invalid_shape", "omniroute.http_400", "omniroute.http_413",
+            }:
+                # Count recent failures per route, never change provider quota cooldowns.
+                with store.pipeline() as pipe:
+                    count, _ = pipe.incr(key + ":failures").expire(key + ":failures", 300).execute()
+                delay = (15, 60, 180, 300)[min(count, 4) - 1]
+            store.set(key, 1, ex=delay)
     return True

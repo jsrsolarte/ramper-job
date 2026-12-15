@@ -17,7 +17,7 @@ from matching.models import AICallAttempt, AnalysisSourceQuery, PROMPT_VERSION, 
 from matching.schemas import InvalidAnalysisError, save_provisional_analysis, save_validated_analysis, save_validated_organization
 from matching.services import (
     EXPLICIT_TARGET_INSTRUCTION, LEVEL_CERTAINTY_INSTRUCTION, LIMITS_INSTRUCTION,
-    RELEVANT_GOALS_INSTRUCTION, ROLE_SCOPE_INSTRUCTION, get_active_matching_config, rubric_prompt,
+    DUTY_INSTRUCTION, RELEVANT_GOALS_INSTRUCTION, ROLE_SCOPE_INSTRUCTION, get_active_matching_config, rubric_prompt,
 )
 from matching.evidence import (
     PROFILE_EVIDENCE_ANALYSIS_INSTRUCTION,
@@ -313,6 +313,8 @@ def analyze_vacancy_for_profile(self, analysis_id):
             analysis_prompt = "\n\n".join((analysis_prompt, LIMITS_INSTRUCTION))
         if analysis.matching_config.prompt_version >= 14 and RELEVANT_GOALS_INSTRUCTION not in analysis_prompt:
             analysis_prompt += "\n\n" + RELEVANT_GOALS_INSTRUCTION
+        if analysis.matching_config.prompt_version >= 15 and DUTY_INSTRUCTION not in analysis_prompt:
+            analysis_prompt += "\n\n" + DUTY_INSTRUCTION
         prompt = "\n\n".join(part for part in (
             analysis_prompt,
             rubric_prompt(analysis.matching_config.rubric_version),

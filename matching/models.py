@@ -6,7 +6,7 @@ from jobs.models import Vacancy
 from profiles.models import Profile, ProfileRevision
 
 RUBRIC_VERSION = 3
-PROMPT_VERSION = 14
+PROMPT_VERSION = 15
 CRITICAL_REQUIREMENT_DEDUCTION = "1.0"
 # Read-only presentation metadata for historical analyses.
 HISTORICAL_RUBRIC_CRITERIA_V2 = {

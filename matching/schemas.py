@@ -1,4 +1,5 @@
 import re
+from jobs.quality import duty_clauses, duty_sources
 from decimal import Decimal, InvalidOperation
 from django.db import transaction
 from django.utils import timezone
@@ -185,17 +186,37 @@ def _authority_confirmed(vacancy):
     return False
 
 
-def _score_limit(requirements, uncertain, individual):
+_LEVEL_MISMATCH = re.compile(
+    r"\b(?:sobrec(?:u)?alific(?:ad[oa]|aci[oó]n)|(?:puesto|cargo|rol) (?:de )?(?:nivel )?inferior|"
+    r"(?:nivel|jerarquía) (?:de (?:los )?cargos previos )?(?:es )?superior al (?:cargo|puesto|rol)|"
+    r"(?:desajuste|desfase|incompatibilidad) de (?:nivel|jerarquía)|menor autonomía)\b", re.I,
+)
+_UNCERTAIN_GAP = re.compile(
+    r"\b(?:sin|no|ni|nunca|descarta|posible|riesgo|podría|quizás|aparente|evitar)\b", re.I,
+)
+
+
+def _declared_mismatch(gaps):
+    return any(_LEVEL_MISMATCH.search(clause) and not _UNCERTAIN_GAP.search(clause)
+               for gap in gaps for clause in re.split(r"[.;!?\n]", gap))
+
+
+def _score_limit(requirements, uncertain, individual, mismatch, incomplete):
     missing = [item for item in requirements if item["status"] == "sin_evidencia"]
     if any(item["status"] == "contradicho" for item in requirements):
         return Decimal("2.5"), "contradiction", "La evidencia contradice un requisito obligatorio."
     if individual:
         return (Decimal("3"), "individual",
                 "Buscas liderazgo en esta actividad. La ficha describe ejecución individual sin confirmar autoridad.")
+    if mismatch:
+        return (Decimal("3"), "level_mismatch",
+                "El análisis señala un desajuste de nivel con tu meta de liderazgo y la oferta no acredita mando.")
     if len(missing) >= 2:
         return Decimal("3"), "multiple", "Falta acreditar dos o más requisitos obligatorios."
     if missing:
         return Decimal("3.5"), "missing", "Falta acreditar un requisito obligatorio."
+    if incomplete:
+        return Decimal("4"), "duties", "La ficha no permite verificar las funciones completas del cargo."
     if uncertain:
         return Decimal("4"), "scope", "Buscas liderazgo y la oferta no confirma autoridad sobre personas o decisiones."
     return None
@@ -225,7 +246,12 @@ def validate_analysis(payload: dict, *, rubric_version: int = RUBRIC_VERSION, pr
     ]
     gaps = _string_list(payload.get("gaps"), "brechas")
     gap = None
-    uncertain = individual = False
+    uncertain = individual = mismatch = incomplete = False
+    if prompt_version >= 15 and vacancy_facts and ("quality" in vacancy_facts or vacancy_facts.get("requirements")):
+        quality = vacancy_facts.get("quality") or {}
+        sources = duty_sources(vacancy_facts)
+        incomplete = (not sources or quality.get("essential_content_sufficient") is False
+                      or bool(set(sources).intersection(quality.get("truncated_fields", []))))
     if vacancy_facts is not None:
         if prompt_version >= 14:
             search_phrases = relevant_goals(search_phrases, vacancy_facts)
@@ -241,8 +267,16 @@ def validate_analysis(payload: dict, *, rubric_version: int = RUBRIC_VERSION, pr
             duties = str(vacancy_facts.get("responsibilities") or vacancy_facts.get("description") or "")
             if prompt_version >= 13:
                 authority = _authority_confirmed(vacancy_facts)
+                if prompt_version >= 15:
+                    authority = authority or any(
+                        _authority_confirmed({"description": clause})
+                        for clause in duty_clauses(vacancy_facts, "requirements")
+                    )
+                    mismatch = not authority and _declared_mismatch(gaps)
                 uncertain = alignment["score"] > 0 and not authority
-                individual = prompt_version >= 14 and not authority and individual_work(vacancy_facts)
+                individual = prompt_version >= 14 and not authority and individual_work(
+                    vacancy_facts, include_requirements=prompt_version >= 15,
+                )
             else:
                 uncertain = not _LEADERSHIP_GOAL.search(title) and not _LEADS_TEAM.search(duties)
             if uncertain or individual:
@@ -257,7 +291,7 @@ def validate_analysis(payload: dict, *, rubric_version: int = RUBRIC_VERSION, pr
         level_limit = {**gap, "before": float(raw_score), "maximum": float(LEVEL_LIMIT)}
         raw_score = LEVEL_LIMIT
     score_limit = None
-    limit = _score_limit(critical_requirements, uncertain, individual) if prompt_version >= 13 else None
+    limit = _score_limit(critical_requirements, uncertain, individual, mismatch, incomplete) if prompt_version >= 13 else None
     if limit and raw_score > limit[0]:
         maximum, code, explanation = limit
         score_limit = {"before": float(raw_score), "maximum": float(maximum),

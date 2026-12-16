@@ -1,10 +1,38 @@
 from django.db import transaction
-from django.db.models import F, Max, OuterRef, Subquery
+from django.db.models import Exists, F, Max, OuterRef, Subquery
 from django.utils import timezone
 
 from dashboard.models import RecommendationEvent, VacancyFollowUp
 from matching.models import ProfileVacancyDiscovery, VacancyAnalysis
 from profiles.locations import vacancy_location_is_eligible
+
+
+def pending_analyses_for_revision(profile, revision):
+    """Keep the badge and list aligned while older results remain visible."""
+    if not profile or not revision:
+        return []
+    latest_pending = VacancyAnalysis.objects.filter(
+        profile=OuterRef("profile"),
+        profile_revision=OuterRef("profile_revision"),
+        vacancy=OuterRef("vacancy"),
+    ).order_by("-created_at", "-pk").values("pk")[:1]
+    candidates = VacancyAnalysis.objects.filter(
+        profile=profile,
+        profile_revision=revision,
+        status__in=[VacancyAnalysis.Status.PENDING, VacancyAnalysis.Status.FAILED],
+    ).annotate(
+        latest_pending_id=Subquery(latest_pending),
+        has_completed=Exists(VacancyAnalysis.objects.filter(
+            profile=OuterRef("profile"), vacancy=OuterRef("vacancy"),
+            status=VacancyAnalysis.Status.COMPLETED,
+        )),
+    ).filter(has_completed=False)
+    candidates = candidates.filter(pk=F("latest_pending_id")).select_related("vacancy", "profile_revision")
+    return [
+        analysis
+        for analysis in candidates.order_by("-created_at", "-pk")
+        if vacancy_location_is_eligible(analysis.vacancy, revision)
+    ]
 
 
 def current_score_analyses(profile):

@@ -397,6 +397,33 @@ class DashboardPrivacyTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, "Vacante en Bogotá")
 
+    def test_pending_badge_excludes_rescoring_in_every_tab(self):
+        self.client.force_login(self.first)
+        for prior, status in [(self.best, "pending"), (self.lower, "failed")]:
+            VacancyAnalysis.objects.create(
+                profile=self.first_profile, profile_revision=self.first_revision,
+                vacancy=prior.vacancy, matching_config=self.config, status=status,
+            )
+        for url in (reverse("dashboard:home"), reverse("dashboard:pending"),
+                    reverse("dashboard:home") + "?state=applied"):
+            self.assertEqual(self.client.get(url).context["pending_count"], 0)
+        self.assertContains(self.client.get(reverse("dashboard:home")), self.best.vacancy.title)
+
+    def test_first_analysis_is_counted_once_across_retries_and_tabs(self):
+        self.client.force_login(self.first)
+        vacancy = Vacancy.objects.create(source="elempleo_co", title="Oferta nueva",
+                                         original_url="https://jobs.example.test/first-analysis")
+        for status in ("failed", "pending"):
+            latest = VacancyAnalysis.objects.create(
+                profile=self.first_profile, profile_revision=self.first_revision,
+                matching_config=self.config, vacancy=vacancy, status=status,
+            )
+            home = self.client.get(reverse("dashboard:home"))
+            pending = self.client.get(reverse("dashboard:pending"))
+            self.assertEqual(home.context["pending_count"], 1)
+            self.assertEqual(pending.context["pending_count"], 1)
+            self.assertEqual(pending.context["pending_analyses"], [latest])
+
     def test_pending_count_excludes_a_vacancy_outside_profile_locations(self):
         self.first_profile.locations = ["Medellín"]
         self.first_profile.save(update_fields=["locations"])

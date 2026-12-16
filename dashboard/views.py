@@ -2,7 +2,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
-from django.db.models import Count, Exists, F, Max, OuterRef, Subquery
+from django.db.models import Count, F, Max, OuterRef, Subquery
 from decimal import Decimal, InvalidOperation
 from django.http import HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
@@ -14,6 +14,7 @@ from dashboard.score_distribution import build_score_summary
 from dashboard.score_display import score_star_label, score_star_percent, score_star_threshold_label
 from dashboard.services import (
     current_score_analyses,
+    pending_analyses_for_revision,
     dashboard_follow_up_summary,
     discard_follow_up,
     mark_recommendations_reviewed,
@@ -23,7 +24,7 @@ from jobs.models import JobSourceStatus
 from matching.models import AICallAttempt, RUBRIC_CRITERIA, VacancyAnalysis
 from operations.scheduling import next_periodic_refresh_schedule
 from profiles.models import Profile
-from profiles.locations import vacancy_location_eligibility, vacancy_location_is_eligible
+from profiles.locations import vacancy_location_eligibility
 from .forms import VacancyAnalysisReportForm
 
 
@@ -233,23 +234,7 @@ def home(request):
                 {**item, "points": Decimal(str(item["points"])) / scale}
                 for item in breakdown.get("deductions", []) if isinstance(item, dict) and "points" in item
             ]
-    pending_count = 0
-    if profile:
-        current_revision = profile.revisions.filter(version=profile.revision_number).first()
-        latest_analysis = VacancyAnalysis.objects.filter(
-            profile=OuterRef("profile"), profile_revision=OuterRef("profile_revision"),
-            vacancy=OuterRef("vacancy"),
-        ).order_by("-created_at", "-pk").values("pk")[:1]
-        pending = VacancyAnalysis.objects.filter(
-            profile=profile, status__in=[VacancyAnalysis.Status.PENDING, VacancyAnalysis.Status.FAILED],
-        ).annotate(latest_id=Subquery(latest_analysis)).filter(pk=F("latest_id")).select_related("vacancy", "profile_revision")
-        if current_revision:
-            pending_count = len({
-                analysis.vacancy_id
-                for analysis in pending
-                if analysis.profile_revision_id == current_revision.pk
-                and vacancy_location_is_eligible(analysis.vacancy, current_revision)
-            })
+    pending_count = len(pending_analyses_for_revision(profile, revision)) if profile else 0
     page = Paginator(analyses, 20).get_page(request.GET.get("page"))
     page_query = request.GET.copy()
     page_query.pop("page", None)
@@ -417,28 +402,7 @@ def pending(request):
                 if analysis.vacancy_id not in archived_vacancy_ids:
                     status = follow_up_statuses.get(analysis.vacancy_id, VacancyFollowUp.Status.PENDING)
                     follow_up_counts[status] += 1
-            latest_pending = VacancyAnalysis.objects.filter(
-                profile=OuterRef("profile"),
-                profile_revision=OuterRef("profile_revision"),
-                vacancy=OuterRef("vacancy"),
-            ).order_by("-created_at", "-pk").values("pk")[:1]
-            candidates = VacancyAnalysis.objects.filter(
-                profile=profile,
-                profile_revision=revision,
-                status__in=[VacancyAnalysis.Status.PENDING, VacancyAnalysis.Status.FAILED],
-            ).annotate(
-                latest_pending_id=Subquery(latest_pending),
-                has_completed=Exists(VacancyAnalysis.objects.filter(
-                    profile=OuterRef("profile"), vacancy=OuterRef("vacancy"),
-                    status=VacancyAnalysis.Status.COMPLETED,
-                )),
-            ).filter(has_completed=False)
-            candidates = candidates.filter(pk=F("latest_pending_id")).select_related("vacancy")
-            analyses = [
-                analysis
-                for analysis in candidates.order_by("-created_at", "-pk")
-                if vacancy_location_is_eligible(analysis.vacancy, revision)
-            ]
+            analyses = pending_analyses_for_revision(profile, revision)
             failed_attempts = {
                 row["analysis__vacancy_id"]: row["count"]
                 for row in AICallAttempt.objects.filter(

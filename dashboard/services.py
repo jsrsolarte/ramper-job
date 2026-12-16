@@ -1,10 +1,40 @@
+from dataclasses import dataclass
+
 from django.db import transaction
-from django.db.models import F, Max, OuterRef, Subquery
+from django.db.models import Exists, F, Max, OuterRef, Subquery
 from django.utils import timezone
 
 from dashboard.models import RecommendationEvent, VacancyFollowUp
 from matching.models import ProfileVacancyDiscovery, VacancyAnalysis
 from profiles.locations import vacancy_location_is_eligible
+
+
+def pending_analyses_for_revision(profile, revision, archived_ids):
+    """Keep the badge and list aligned while older results remain visible."""
+    if not profile or not revision:
+        return []
+    latest_pending = VacancyAnalysis.objects.filter(
+        profile=OuterRef("profile"),
+        profile_revision=OuterRef("profile_revision"),
+        vacancy=OuterRef("vacancy"),
+    ).order_by("-created_at", "-pk").values("pk")[:1]
+    candidates = VacancyAnalysis.objects.filter(
+        profile=profile,
+        profile_revision=revision,
+        status__in=[VacancyAnalysis.Status.PENDING, VacancyAnalysis.Status.FAILED],
+    ).annotate(
+        latest_pending_id=Subquery(latest_pending),
+        has_completed=Exists(VacancyAnalysis.objects.filter(
+            profile=OuterRef("profile"), vacancy=OuterRef("vacancy"),
+            status=VacancyAnalysis.Status.COMPLETED,
+        )),
+    ).filter(has_completed=False)
+    candidates = candidates.filter(pk=F("latest_pending_id")).select_related("vacancy", "profile_revision")
+    return [
+        analysis
+        for analysis in candidates.order_by("-created_at", "-pk")
+        if analysis.vacancy_id not in archived_ids and vacancy_location_is_eligible(analysis.vacancy, revision)
+    ]
 
 
 def current_score_analyses(profile):
@@ -59,6 +89,25 @@ def dashboard_follow_up_summary(profile, analyses):
         if status in counts:
             counts[status] += 1
     return counts, follow_ups
+
+
+@dataclass(frozen=True)
+class DashboardTabs:
+    scored: list
+    pending: list
+    follow_ups: dict
+    counts: dict
+
+    def context(self):
+        return {"pending_count": len(self.pending), "follow_up_counts": self.counts}
+
+
+def dashboard_tabs(profile):
+    """Compute all badges from the same lists before filtering and pagination."""
+    scored, revision, archived_ids = current_score_analyses(profile)
+    pending = pending_analyses_for_revision(profile, revision, archived_ids)
+    counts, follow_ups = dashboard_follow_up_summary(profile, scored)
+    return DashboardTabs(scored, pending, follow_ups, counts)
 
 
 def dashboard_follow_up_counts(profile, analyses):

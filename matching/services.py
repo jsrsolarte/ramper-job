@@ -96,6 +96,12 @@ CONFLICT_QUOTE_INSTRUCTION = (
     "Si falta la cita del perfil usa sin_evidencia. Si la vacante no exige esa condición, omítela. "
     "No conviertas restricciones del CV en exigencias del puesto, ni funciones en requisitos mínimos."
 )
+VERIFICATION_INSTRUCTION = (
+    "Separa la presentación de la empresa de las tareas del cargo. Comprueba en ambas fuentes "
+    "horarios, viajes y nivel de idioma. Cita la restricción y la exigencia en su contexto. "
+    "Una preferencia o un dato ausente nunca prueban incompatibilidad."
+)
+
 CONSISTENCY_INSTRUCTION = (
     "Sin mención, sin certificado acreditado o experiencia en otro ámbito significa sin_evidencia. "
     "No confundas ausencia con negativa explícita. Si hay una brecha real de funciones o nivel "
@@ -226,6 +232,7 @@ def get_active_matching_config():
             DUTY_INSTRUCTION,
             CONSISTENCY_INSTRUCTION,
             CONFLICT_QUOTE_INSTRUCTION,
+            VERIFICATION_INSTRUCTION,
         ),
         organization_prompt=_versioned_prompt(
             config.organization_prompt if config else DEFAULT_ORGANIZATION_PROMPT,

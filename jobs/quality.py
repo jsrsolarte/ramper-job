@@ -7,7 +7,7 @@ import re
 from bs4 import BeautifulSoup
 
 
-EXTRACTOR_VERSION = 3
+EXTRACTOR_VERSION = 4
 FIELD_LIMITS = {
     "title": 400, "company": 300, "location": 500, "description": 6000,
     "salary": 200, "contract_type": 200, "requirements": 2500,
@@ -47,6 +47,37 @@ _OTHER_TASK = re.compile(
     r"\b(?:vender|entregar|registrar|monitorear|vigilar|impartir|dictar|enseñar|asesorar|empacar|manejar|recoger|"
     r"clasificar|inspeccionar|contabilizar|tramitar|procesar|revisar)\s+\w+", re.I,
 )
+
+
+_COMPANY = re.compile(
+    r"\b(?:somos (?:una? )?(?:empresa|compañía|organización)|"
+    r"(?:es una empresa que |nos dedicamos a )?(?:presta(?:mos)?|ofrece(?:mos)?) servicios de "
+    r"(?:selección|contratación|reclutamiento|gestión humana|personal temporal)|"
+    r"estamos comprometidos con (?:la calidad|el bienestar)|nuestra (?:misión|visión) es)\b", re.I,
+)
+_JOB_START = re.compile(
+    r"\b(?:deberá|se encargará de|se requieren?|buscamos|experiencia mínima)\b|"
+    r"\b(?:funciones|responsabilidades|tareas|requisitos|perfil del cargo|misión del cargo)\s*:", re.I,
+)
+
+
+def _without_company(text):
+    """Keep literal job sections, including headings embedded in the introduction."""
+    if not _COMPANY.search(text):
+        return text
+    kept = []
+    for sentence in re.split(r"(?<=[.;!?])\s+|\n+", text):
+        intro = _COMPANY.search(sentence)
+        if not intro:
+            kept.append(sentence)
+            continue
+        prefix = sentence[:intro.start()].strip()
+        if _TASK.search(prefix) or _REQUIREMENT.search(prefix):
+            kept.append(prefix)
+        job = _JOB_START.search(sentence, intro.end())
+        if job:
+            kept.append(sentence[job.start():])
+    return " ".join(kept).strip()
 
 
 def duty_clauses(facts, field):
@@ -99,16 +130,28 @@ def build_vacancy_facts(vacancy):
         "location": ("location", "city", "address"),
     }
     fields = {}
+    # Remove a long introduction before applying the model-facing field limits.
+    labor_fields = ("description", "responsibilities", "requirements")
+
+    def field_text(key, value):
+        if key not in labor_fields:
+            return _clean(value, FIELD_LIMITS[key])
+        if isinstance(value, (list, tuple)):
+            value = "\n".join(str(part) for part in value if part)
+        if not isinstance(value, str):
+            return ""
+        return "\n".join(" ".join(line.split()) for line in value[:50000].splitlines()).strip()
+
     for field, (value, source) in candidates.items():
         fields[field] = {
-            "value": _clean(value, FIELD_LIMITS[field]), "source": source,
+            "value": field_text(field, value), "source": source,
             "quality": "summary" if value else "missing",
         }
     for field, keys in aliases.items():
         detail_value = next((details.get(key) for key in keys if details.get(key) not in (None, "", [])), None)
         if detail_value is not None:
             fields[field] = {
-                "value": _clean(detail_value, FIELD_LIMITS[field]),
+                "value": field_text(field, detail_value),
                 "source": f"{vacancy.source}.details.{next(key for key in keys if details.get(key) not in (None, '', []))}",
                 "quality": "confirmed_detail" if detail_confirmed else "unconfirmed_detail",
             }
@@ -116,7 +159,14 @@ def build_vacancy_facts(vacancy):
             fields[field] = {"value": "", "source": "unknown", "quality": "missing"}
     description = fields["description"]
     if "<" in description["value"]:
-        description["value"] = _clean(BeautifulSoup(description["value"], "html.parser").get_text(" ", strip=True))
+        description["value"] = field_text("description", BeautifulSoup(description["value"], "html.parser").get_text("\n", strip=True))
+    filtered = []
+    for key in labor_fields:
+        original = fields[key]["value"]
+        cleaned = _without_company(original)
+        if original != cleaned:
+            filtered.append(key)
+        fields[key]["value"] = _clean(cleaned, FIELD_LIMITS[key])
     facts = {key: item["value"] for key, item in fields.items() if item["value"]}
     # Preserve eligibility semantics when location and work mode conflict.
     listing_facts = raw.get("listing_facts") if isinstance(raw.get("listing_facts"), dict) else {}
@@ -138,6 +188,7 @@ def build_vacancy_facts(vacancy):
         "detail_status": "confirmed" if detail_confirmed else "summary_only",
         "essential_content_sufficient": enough_job_content,
         "duty_sources": duty_sources(facts),
+        "company_text_removed": filtered,
         "essential_content_source": ("sections" if structured else description["source"] if use_description else None),
         "truncated_fields": truncated_fields,
         "conflicts": conflicts,

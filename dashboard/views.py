@@ -2,7 +2,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
-from django.db.models import Count, Exists, F, Max, OuterRef, Subquery
+from django.db.models import Count, Max, OuterRef, Subquery
 from decimal import Decimal, InvalidOperation
 from django.http import HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
@@ -14,7 +14,7 @@ from dashboard.score_distribution import build_score_summary
 from dashboard.score_display import score_star_label, score_star_percent, score_star_threshold_label
 from dashboard.services import (
     current_score_analyses,
-    dashboard_follow_up_summary,
+    dashboard_tabs,
     discard_follow_up,
     mark_recommendations_reviewed,
 )
@@ -23,7 +23,7 @@ from jobs.models import JobSourceStatus
 from matching.models import AICallAttempt, RUBRIC_CRITERIA, VacancyAnalysis
 from operations.scheduling import next_periodic_refresh_schedule
 from profiles.models import Profile
-from profiles.locations import vacancy_location_eligibility, vacancy_location_is_eligible
+from profiles.locations import vacancy_location_eligibility
 from .forms import VacancyAnalysisReportForm
 
 
@@ -36,10 +36,10 @@ def home(request):
     profile = Profile.objects.filter(owner=request.user).first()
     if profile:
         profile.min_score_star_threshold_label = score_star_threshold_label(profile.min_score or 0)
-    analyses = VacancyAnalysis.objects.none()
+    tabs = dashboard_tabs(profile)
+    analyses = tabs.scored
     score_summary = build_score_summary([])
     score_filter = None
-    follow_up_counts = {status: 0 for status, _label in VacancyFollowUp.Status.choices}
     follow_up_status = request.GET.get("state", VacancyFollowUp.Status.PENDING)
     if follow_up_status not in VacancyFollowUp.Status.values:
         follow_up_status = VacancyFollowUp.Status.PENDING
@@ -62,12 +62,11 @@ def home(request):
             requested_score_filter = None
         score_filter = requested_score_filter
         score_filter_options = []
-        analyses, revision, archived_vacancy_ids = _current_score_analyses(profile)
         user_reports = {
             report.analysis_id: report
             for report in VacancyAnalysisReport.objects.filter(profile=profile).order_by("created_at", "pk")
         }
-        follow_up_counts, follow_ups = dashboard_follow_up_summary(profile, analyses)
+        follow_ups = tabs.follow_ups
         score_summary = build_score_summary(
             (analysis.score_stars for analysis in analyses),
             minimum_score=profile.min_score or 0,
@@ -233,23 +232,6 @@ def home(request):
                 {**item, "points": Decimal(str(item["points"])) / scale}
                 for item in breakdown.get("deductions", []) if isinstance(item, dict) and "points" in item
             ]
-    pending_count = 0
-    if profile:
-        current_revision = profile.revisions.filter(version=profile.revision_number).first()
-        latest_analysis = VacancyAnalysis.objects.filter(
-            profile=OuterRef("profile"), profile_revision=OuterRef("profile_revision"),
-            vacancy=OuterRef("vacancy"),
-        ).order_by("-created_at", "-pk").values("pk")[:1]
-        pending = VacancyAnalysis.objects.filter(
-            profile=profile, status__in=[VacancyAnalysis.Status.PENDING, VacancyAnalysis.Status.FAILED],
-        ).annotate(latest_id=Subquery(latest_analysis)).filter(pk=F("latest_id")).select_related("vacancy", "profile_revision")
-        if current_revision:
-            pending_count = len({
-                analysis.vacancy_id
-                for analysis in pending
-                if analysis.profile_revision_id == current_revision.pk
-                and vacancy_location_is_eligible(analysis.vacancy, current_revision)
-            })
     page = Paginator(analyses, 20).get_page(request.GET.get("page"))
     page_query = request.GET.copy()
     page_query.pop("page", None)
@@ -287,7 +269,7 @@ def home(request):
             "page_navigation": page_navigation,
             "previous_page_query": previous_page_query,
             "next_page_query": next_page_query,
-            "pending_count": pending_count,
+            **tabs.context(),
             "score_distribution": score_summary["bands"],
             "score_distribution_sample_size": score_summary["sample_size"],
             "score_distribution_maximum_count": score_summary["maximum_count"],
@@ -310,7 +292,6 @@ def home(request):
                 if follow_up_status == VacancyFollowUp.Status.PENDING
                 else follow_up_status
             ),
-            "follow_up_counts": follow_up_counts,
             "follow_up_empty_title": f"No hay vacantes {state_names[follow_up_status]}",
         },
     )
@@ -384,102 +365,49 @@ def analysis(request):
 @login_required
 def pending(request):
     profile = Profile.objects.filter(owner=request.user).first()
-    analyses = []
-    follow_up_counts = {status: 0 for status, _label in VacancyFollowUp.Status.choices}
-    if profile:
-        revision = profile.revisions.filter(version=profile.revision_number).first()
-        if revision:
-            latest_result = VacancyAnalysis.objects.filter(
-                profile=OuterRef("profile"),
-                vacancy=OuterRef("vacancy"),
-                status=VacancyAnalysis.Status.COMPLETED,
-            ).order_by("-completed_at", "-created_at", "-pk").values("pk")[:1]
-            completed = VacancyAnalysis.objects.filter(
-                profile=profile,
-                status=VacancyAnalysis.Status.COMPLETED,
-                score_stars__isnull=False,
-            ).exclude(score_breakdown={}).annotate(latest_result_id=Subquery(latest_result))
-            completed = completed.filter(pk=F("latest_result_id")).select_related("vacancy")
-            follow_up_statuses = {
-                follow_up.vacancy_id: follow_up.status
-                for follow_up in VacancyFollowUp.objects.filter(
-                    profile=profile,
-                    vacancy_id__in=completed.values("vacancy_id"),
-                    archived_at__isnull=True,
+    tabs = dashboard_tabs(profile)
+    analyses = tabs.pending
+    if analyses:
+        failed_attempts = {
+            row["analysis__vacancy_id"]: row["count"]
+            for row in AICallAttempt.objects.filter(
+                analysis__profile=profile,
+                analysis__vacancy_id__in=[item.vacancy_id for item in analyses],
+                stage=AICallAttempt.Stage.SCORING,
+                outcome__in=[AICallAttempt.Outcome.FAILED, AICallAttempt.Outcome.RETRYING],
+            ).values("analysis__vacancy_id").annotate(count=Count("pk"))
+        }
+        latest_attempts = {
+            row["analysis_id"]: row["last_attempt_at"]
+            for row in AICallAttempt.objects.filter(
+                analysis_id__in=[item.pk for item in analyses],
+                stage=AICallAttempt.Stage.SCORING,
+            ).values("analysis_id").annotate(last_attempt_at=Max("created_at"))
+        }
+        for analysis in analyses:
+            analysis.failed_attempt_count = failed_attempts.get(analysis.vacancy_id, 0)
+            analysis.last_attempt_at = latest_attempts.get(analysis.pk)
+            vacancy = analysis.vacancy
+            analysis.location_coverage_unconfirmed = (
+                vacancy_location_eligibility(vacancy, analysis.profile_revision) == "unconfirmed"
+            )
+            details = (vacancy.raw_data or {}).get("details") or {}
+            analysis.pending_fields = [
+                (label, value)
+                for label, value in (
+                    ("Ubicación", vacancy.location or details.get("city")),
+                    ("Salario", vacancy.salary or details.get("salary_text") or details.get("list_salary")),
+                    ("Tipo de contrato", vacancy.contract_type or details.get("contract_type")),
                 )
-            }
-            archived_vacancy_ids = set(VacancyFollowUp.objects.filter(
-                profile=profile,
-                vacancy_id__in=completed.values("vacancy_id"),
-                archived_at__isnull=False,
-            ).values_list("vacancy_id", flat=True))
-            for analysis in completed:
-                if analysis.vacancy_id not in archived_vacancy_ids:
-                    status = follow_up_statuses.get(analysis.vacancy_id, VacancyFollowUp.Status.PENDING)
-                    follow_up_counts[status] += 1
-            latest_pending = VacancyAnalysis.objects.filter(
-                profile=OuterRef("profile"),
-                profile_revision=OuterRef("profile_revision"),
-                vacancy=OuterRef("vacancy"),
-            ).order_by("-created_at", "-pk").values("pk")[:1]
-            candidates = VacancyAnalysis.objects.filter(
-                profile=profile,
-                profile_revision=revision,
-                status__in=[VacancyAnalysis.Status.PENDING, VacancyAnalysis.Status.FAILED],
-            ).annotate(
-                latest_pending_id=Subquery(latest_pending),
-                has_completed=Exists(VacancyAnalysis.objects.filter(
-                    profile=OuterRef("profile"), vacancy=OuterRef("vacancy"),
-                    status=VacancyAnalysis.Status.COMPLETED,
-                )),
-            ).filter(has_completed=False)
-            candidates = candidates.filter(pk=F("latest_pending_id")).select_related("vacancy")
-            analyses = [
-                analysis
-                for analysis in candidates.order_by("-created_at", "-pk")
-                if vacancy_location_is_eligible(analysis.vacancy, revision)
+                if value and str(value).strip()
             ]
-            failed_attempts = {
-                row["analysis__vacancy_id"]: row["count"]
-                for row in AICallAttempt.objects.filter(
-                    analysis__profile=profile,
-                    analysis__vacancy_id__in=[item.vacancy_id for item in analyses],
-                    stage=AICallAttempt.Stage.SCORING,
-                    outcome__in=[AICallAttempt.Outcome.FAILED, AICallAttempt.Outcome.RETRYING],
-                ).values("analysis__vacancy_id").annotate(count=Count("pk"))
-            }
-            latest_attempts = {
-                row["analysis_id"]: row["last_attempt_at"]
-                for row in AICallAttempt.objects.filter(
-                    analysis_id__in=[item.pk for item in analyses],
-                    stage=AICallAttempt.Stage.SCORING,
-                ).values("analysis_id").annotate(last_attempt_at=Max("created_at"))
-            }
-            for analysis in analyses:
-                analysis.failed_attempt_count = failed_attempts.get(analysis.vacancy_id, 0)
-                analysis.last_attempt_at = latest_attempts.get(analysis.pk)
-                vacancy = analysis.vacancy
-                analysis.location_coverage_unconfirmed = (
-                    vacancy_location_eligibility(vacancy, analysis.profile_revision) == "unconfirmed"
-                )
-                details = (vacancy.raw_data or {}).get("details") or {}
-                analysis.pending_fields = [
-                    (label, value)
-                    for label, value in (
-                        ("Ubicación", vacancy.location or details.get("city")),
-                        ("Salario", vacancy.salary or details.get("salary_text") or details.get("list_salary")),
-                        ("Tipo de contrato", vacancy.contract_type or details.get("contract_type")),
-                    )
-                    if value and str(value).strip()
-                ]
     return render(
         request,
         "dashboard/pending.html",
         {
             "profile": profile,
             "pending_analyses": analyses,
-            "pending_count": len(analyses),
-            "follow_up_counts": follow_up_counts,
+            **tabs.context(),
             "active_tab": "pending",
         },
     )

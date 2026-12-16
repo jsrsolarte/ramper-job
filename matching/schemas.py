@@ -1,5 +1,6 @@
 import re
 from jobs.quality import duty_clauses, duty_sources
+from .conflicts import resolve_conflict
 from decimal import Decimal, InvalidOperation
 from django.db import transaction
 from django.utils import timezone
@@ -268,19 +269,32 @@ _NIGHTS = re.compile(r"\b(?:nocturn\w*|noches?|trasnoch\w*|madrugadas?)\b", re.I
 
 
 def _vacancy_text(vacancy):
-    return "\n".join(" ".join(str(vacancy.get(key) or "").split()).casefold()
+    return "\n".join(" ".join(str(vacancy.get(key) or "").split())
                      for key in ("description", "requirements", "responsibilities", "education",
                                  "experience", "contract_type", "modality"))
 
 
-def _normalize_contradictions(requirements, facts, listing=None):
+def _normalize_contradictions(requirements, facts, listing=None, *, verify=False):
+    verified = set()
     for item in requirements:
         evidence = item["evidence"]
         if item["status"] != "contradicho":
             continue
         absence = _MISSING_PROOF.search(evidence) and not _EXPLICIT_CONFLICT.search(evidence)
+        if verify and listing and facts is not None and not absence:
+            proof = resolve_conflict(item, facts, listing)
+            if proof:
+                if proof["correction"] in verified:
+                    item.update(status="sin_evidencia", correction="duplicate_conflict")
+                else:
+                    verified.add(proof["correction"])
+                    item.update(proof)
+                continue
+            if proof is False:
+                item.update(status="sin_evidencia", original_status="contradicho", correction="unverified_conflict")
+                continue
         requirement = item["requirement"].strip(" «»“”\"'").casefold().rstrip(".")
-        unverified = listing is not None and (not requirement or requirement not in listing)
+        unverified = listing is not None and (not requirement or requirement not in listing.casefold())
         if unverified or absence or (facts is not None and not _supports_conflict(requirement, evidence, facts)):
             item.update(status="sin_evidencia", original_status="contradicho",
                         correction="missing_proof" if absence else "unverified_conflict")
@@ -347,8 +361,10 @@ def validate_analysis(payload: dict, *, rubric_version: int = RUBRIC_VERSION, pr
                     item for item in critical_requirements if not _NIGHTS.search(item["requirement"])
                 ]
         _normalize_contradictions(
-            critical_requirements, profile_evidence if prompt_version >= 17 else None, listing,
+            critical_requirements, profile_evidence if prompt_version >= 17 else None, listing, verify=prompt_version >= 19,
         )
+    if prompt_version >= 19:
+        critical_requirements = [item for item in critical_requirements if item.get("correction") != "duplicate_conflict"]
     if critical_deduction is None:
         critical_deduction = "1.0"
     deduction_per_requirement = Decimal(str(critical_deduction))
@@ -361,7 +377,7 @@ def validate_analysis(payload: dict, *, rubric_version: int = RUBRIC_VERSION, pr
     accepted = title and any(title == phrase.strip().casefold() for phrase in search_phrases)
     material_gap = prompt_version >= 16 and _material_gap(gaps, accepted)
     gap = None
-    uncertain = individual = mismatch = incomplete = False
+    uncertain = individual = mismatch = incomplete = filtered_scope = False
     if prompt_version >= 15 and vacancy_facts and ("quality" in vacancy_facts or vacancy_facts.get("requirements")):
         quality = vacancy_facts.get("quality") or {}
         sources = duty_sources(vacancy_facts)
@@ -389,8 +405,10 @@ def validate_analysis(payload: dict, *, rubric_version: int = RUBRIC_VERSION, pr
                     )
                     mismatch = not authority and _declared_mismatch(gaps)
                 uncertain = alignment["score"] > 0 and not authority
+                filtered_scope = (prompt_version >= 19 and not duty_sources(vacancy_facts)
+                                  and bool((vacancy_facts.get("quality") or {}).get("company_text_removed")))
                 individual = prompt_version >= 14 and not authority and individual_work(
-                    vacancy_facts, include_requirements=prompt_version >= 15,
+                    vacancy_facts, include_requirements=prompt_version >= 15, uncertain_scope=filtered_scope,
                 )
             else:
                 uncertain = not _LEADERSHIP_GOAL.search(title) and not _LEADS_TEAM.search(duties)
@@ -409,6 +427,9 @@ def validate_analysis(payload: dict, *, rubric_version: int = RUBRIC_VERSION, pr
     limit = _score_limit(
         critical_requirements, uncertain, individual, mismatch, incomplete, material_gap,
     ) if prompt_version >= 13 else None
+    if individual and filtered_scope and limit and limit[1] == "individual":
+        limit = (Decimal("3"), "unconfirmed_role",
+                 "Buscas liderazgo. El título operativo y la información disponible no permiten confirmar mando.")
     if limit and raw_score > limit[0]:
         maximum, code, explanation = limit
         score_limit = {"before": float(raw_score), "maximum": float(maximum),

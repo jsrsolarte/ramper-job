@@ -11,7 +11,8 @@ from urllib.parse import urljoin
 import requests
 from django.conf import settings
 
-from .gateway import OmniRouteError, admission, can_fallback, choose_route, primary_route, retry_after
+from .gateway import (OmniRouteError, admission, can_fallback, choose_route, primary_route,
+                      record_primary_success, retry_after)
 from .models import RUBRIC_CRITERIA, RUBRIC_STATUSES, RUBRIC_VERSION
 from .json_response import (
     ModelJSONParseError,
@@ -376,10 +377,13 @@ def _request_model_json(*, prompt: str, input_data: dict, temperature: float, js
     primary = primary_route(stage, input_bytes=input_bytes)
     if primary:
         try:
-            return _validated_attempt(model=primary, kind="initial", **request)
+            result = _validated_attempt(model=primary, kind="initial", **request)
         except OmniRouteError as exc:
             if not can_fallback(stage, primary, exc):
                 raise
+        else:
+            record_primary_success(stage, primary)
+            return result
     try:
         return _validated_attempt(model=settings.OMNIROUTE_BACKUP_MODEL, kind="backup", **request)
     except OmniRouteError as exc:

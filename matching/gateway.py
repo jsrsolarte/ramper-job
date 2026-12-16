@@ -227,6 +227,21 @@ def _quality_key(stage, model):
     return f"{_route_key(model)}:quality:{stage}"
 
 
+def record_primary_success(stage, model):
+    """A valid score ends the failure streak. Never release an active pause."""
+    if stage != "scoring" or not settings.OMNIROUTE_GUARDS:
+        return
+    key = _quality_key(stage, model)
+    try:
+        _store().eval(
+            "if redis.call('exists',KEYS[1]) == 0 then return redis.call('del',KEYS[2]) end return 0",
+            2, key, key + ":failures",
+        )
+    except RedisError:
+        # A bookkeeping failure must not repeat an already validated request.
+        logger.warning("gateway_quality_reset_unavailable")
+
+
 def can_fallback(stage, model, exc):
     if exc.category in {"configuration", "omniroute.busy", "omniroute.guard_unavailable",
                         "omniroute.http_401", "omniroute.http_403"}:
@@ -243,6 +258,6 @@ def can_fallback(stage, model, exc):
                 # Count recent failures per route, never change provider quota cooldowns.
                 with store.pipeline() as pipe:
                     count, _ = pipe.incr(key + ":failures").expire(key + ":failures", 300).execute()
-                delay = (15, 60, 180, 300)[min(count, 4) - 1]
+                delay = (8, 30, 120, 300)[min(count, 4) - 1]
             store.set(key, 1, ex=delay)
     return True

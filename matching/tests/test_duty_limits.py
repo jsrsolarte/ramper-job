@@ -61,7 +61,7 @@ class DutyTests(SimpleTestCase):
         pipe = MagicMock()
         store.pipeline.return_value.__enter__.return_value = pipe
         execute = pipe.incr.return_value.expire.return_value.execute
-        for n, delay in enumerate([15, 60, 180, 300, 300], 1):
+        for n, delay in enumerate([8, 30, 120, 300, 300], 1):
             execute.return_value = (n, True)
             error = gateway.OmniRouteError("test", category="validation.invalid")
             self.assertTrue(gateway.can_fallback("scoring", "test/model", error))

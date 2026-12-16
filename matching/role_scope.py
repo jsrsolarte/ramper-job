@@ -52,11 +52,13 @@ def relevant_goals(phrases, vacancy):
     return sorted((p for p, tags in tagged if not tags or tags & domains), key=str.casefold)
 
 
-def individual_work(vacancy, *, include_requirements=False):
+def individual_work(vacancy, *, include_requirements=False, uncertain_scope=False):
     title = vacancy.get("title") or ""
     monitor = include_requirements and re.search(r"\bmonitor(?:a)?\b", title, re.I)
     if (not monitor and not _INDIVIDUAL_TITLE.search(title)) or LEADERSHIP.search(title):
         return False
+    if uncertain_scope:
+        return True
     if include_requirements:
         return any(_EXECUTION.search(clause) or re.search(
             r"\b(?:monitorear (?:rutas|cámaras)|recoger paquetes|atender clientes)\b", clause, re.I

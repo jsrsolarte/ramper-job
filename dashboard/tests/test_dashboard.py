@@ -397,6 +397,46 @@ class DashboardPrivacyTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, "Vacante en Bogotá")
 
+    def test_all_badges_match_each_unfiltered_list_across_tabs_pages_and_filters(self):
+        self.client.force_login(self.first)
+        expected = {"pending": 22, "applied": 1, "in_progress": 1, "interview": 1,
+                    "finalized": 1, "discarded": 1}
+        for i in range(20):
+            self._vacancy(f"Oferta {i}", f"https://jobs.example.test/{i}", 8,
+                          self.first_profile, self.first_revision)
+        for state in expected:
+            if state == "pending":
+                continue
+            row = self._vacancy(state, f"https://jobs.example.test/{state}", 6,
+                                self.first_profile, self.first_revision)
+            VacancyFollowUp.objects.create(profile=self.first_profile, vacancy=row.vacancy, status=state)
+            VacancyAnalysis.objects.create(profile=self.first_profile, profile_revision=self.first_revision,
+                                           matching_config=self.config, vacancy=row.vacancy)
+        for suffix in ("new", "archived"):
+            vacancy = Vacancy.objects.create(source="elempleo_co", title=suffix,
+                                             original_url=f"https://jobs.example.test/{suffix}")
+            VacancyAnalysis.objects.create(profile=self.first_profile, profile_revision=self.first_revision,
+                                           matching_config=self.config, vacancy=vacancy)
+            if suffix == "archived":
+                VacancyFollowUp.objects.create(profile=self.first_profile, vacancy=vacancy,
+                                               status="discarded", archived_at=timezone.now())
+        pending = self.client.get(reverse("dashboard:pending"))
+        self.assertEqual(len(pending.context["pending_analyses"]), 1)
+        self.assertEqual(pending.context["pending_count"], 1)
+        self.assertEqual(pending.context["follow_up_counts"], expected)
+        for state, total in expected.items():
+            for extra in ({}, {"score_min": "4"}, {"page": "2"}):
+                with self.subTest(state=state, extra=extra):
+                    response = self.client.get(reverse("dashboard:home"), {"state": state, **extra})
+                    self.assertEqual(response.context["pending_count"], 1)
+                    self.assertEqual(response.context["follow_up_counts"], expected)
+                    if not extra:
+                        self.assertEqual(response.context["analyses"].paginator.count, total)
+                    if state == "pending" and "page" in extra:
+                        self.assertEqual(response.context["analyses"].number, 2)
+                    if state == "pending" and "score_min" in extra:
+                        self.assertEqual(response.context["analyses"].paginator.count, 20)
+
     def test_pending_badge_excludes_rescoring_in_every_tab(self):
         self.client.force_login(self.first)
         for prior, status in [(self.best, "pending"), (self.lower, "failed")]:

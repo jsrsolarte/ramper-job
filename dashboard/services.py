@@ -1,3 +1,5 @@
+from dataclasses import dataclass
+
 from django.db import transaction
 from django.db.models import Exists, F, Max, OuterRef, Subquery
 from django.utils import timezone
@@ -7,7 +9,7 @@ from matching.models import ProfileVacancyDiscovery, VacancyAnalysis
 from profiles.locations import vacancy_location_is_eligible
 
 
-def pending_analyses_for_revision(profile, revision):
+def pending_analyses_for_revision(profile, revision, archived_ids):
     """Keep the badge and list aligned while older results remain visible."""
     if not profile or not revision:
         return []
@@ -31,7 +33,7 @@ def pending_analyses_for_revision(profile, revision):
     return [
         analysis
         for analysis in candidates.order_by("-created_at", "-pk")
-        if vacancy_location_is_eligible(analysis.vacancy, revision)
+        if analysis.vacancy_id not in archived_ids and vacancy_location_is_eligible(analysis.vacancy, revision)
     ]
 
 
@@ -87,6 +89,25 @@ def dashboard_follow_up_summary(profile, analyses):
         if status in counts:
             counts[status] += 1
     return counts, follow_ups
+
+
+@dataclass(frozen=True)
+class DashboardTabs:
+    scored: list
+    pending: list
+    follow_ups: dict
+    counts: dict
+
+    def context(self):
+        return {"pending_count": len(self.pending), "follow_up_counts": self.counts}
+
+
+def dashboard_tabs(profile):
+    """Compute all badges from the same lists before filtering and pagination."""
+    scored, revision, archived_ids = current_score_analyses(profile)
+    pending = pending_analyses_for_revision(profile, revision, archived_ids)
+    counts, follow_ups = dashboard_follow_up_summary(profile, scored)
+    return DashboardTabs(scored, pending, follow_ups, counts)
 
 
 def dashboard_follow_up_counts(profile, analyses):

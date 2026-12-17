@@ -48,7 +48,7 @@ def test(case):
  if d["quality"]["essential_content_sufficient"]:
   result=request_model_analysis(profile_evidence=select_evidence_for_vacancy(facts,vac,goals),search_phrases=goals,locations=[],remote_ok=False,vacancy=vac,prompt=cfg.analysis_prompt+"\n\n"+rubric_prompt(cfg.rubric_version),parameters=cfg.parameters,rubric_version=cfg.rubric_version,check_level=True)
   op=AIHTTPCall.objects.get(pk=result.http_call_id).operation_id
-  calls=[(m.split("/")[0],e,f) for m,e,f in AIHTTPCall.objects.filter(operation_id=op).order_by("pk").values_list("requested_model","error_category","finish_reason")]
+  calls=[(m.split("/")[0],e,f,t1,t2) for m,e,f,t1,t2 in AIHTTPCall.objects.filter(operation_id=op).order_by("pk").values_list("requested_model","error_category","finish_reason","input_tokens","output_tokens")]
  with transaction.atomic():
   u=get_user_model().objects.create_user("synthetic-"+uuid4().hex,is_active=False)
   p=Profile.objects.create(owner=u,search_enabled=False,revision_number=1,search_phrases=goals)
@@ -59,9 +59,10 @@ def test(case):
   else:save_provisional_analysis(a,d["quality"])
   a.refresh_from_db()
   b=a.score_breakdown
-  print(name,a.score_stars, "prov" if a.is_provisional else b.get("confidence",{}).get("level","v3"),b.get("score_limit",{}).get("code"),calls,flush=True)
+  print(name,a.score_stars, "prov" if a.is_provisional else b.get("confidence",{}).get("level","v3"),b.get("score_limit",{}).get("code"), [b[k]["score"] for k in ("functions","skills","experience","responsibility","alignment","education","profile_criteria") if k in b],calls,flush=True)
   transaction.set_rollback(True)
-for case in cases:
+rounds = cases+cases[::-1]+cases if cfg.rubric_version==4 else cases
+for case in rounds:
  for attempt in range(50):
   try:test(case);break
   except Exception as exc:

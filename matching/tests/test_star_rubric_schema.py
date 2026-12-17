@@ -31,7 +31,7 @@ class StarRubricSchemaTests(SimpleTestCase):
         result = validate_analysis(data, rubric_version=3, critical_deduction='1')
         self.assertEqual(result["score_limit"]["before"], 3.25)
         self.assertEqual(result["score"], Decimal("2.5"))
-        self.assertEqual(validate_analysis(data, prompt_version=12)["score"], Decimal("3.5"))
+        self.assertEqual(validate_analysis(data, rubric_version=3, prompt_version=12)["score"], Decimal("3.5"))
 
     def test_precision_is_retained_but_eligibility_uses_visible_stars(self):
         data = self.payload()
@@ -61,28 +61,28 @@ class StarRubricSchemaTests(SimpleTestCase):
         data["level_gap"] = {"target": target, "duty": duty}
         data["score_breakdown"]["alignment"].update(score=0, status="contradicho", evidence="Solo ejecución")
         context = dict(search_phrases=[target], vacancy_facts={"responsibilities": duty})
-        self.assertEqual(validate_analysis(data)["score"], 4)
-        result = validate_analysis(data, **context)
+        self.assertEqual(validate_analysis(data, rubric_version=3)["score"], 4)
+        result = validate_analysis(data, rubric_version=3, **context)
         self.assertEqual(result["score"], Decimal("2.5"))
         self.assertEqual(result["level_limit"]["before"], 4)
-        voluntary = validate_analysis(data, search_phrases=[target, "Asesor de tienda"],
+        voluntary = validate_analysis(data, rubric_version=3, search_phrases=[target, "Asesor de tienda"],
                                       vacancy_facts={"title": "Asesor de tienda", "description": duty})
         self.assertIsNone(voluntary["level_limit"])
         self.assertEqual(result["deductions"], [])
         data["score_breakdown"]["skills"].update(score=0, status="sin_evidencia")
-        result = validate_analysis(data, **context)
+        result = validate_analysis(data, rubric_version=3, **context)
         self.assertEqual(result["score"], 2)
         self.assertIsNone(result["level_limit"])
         for gap in ({"target": "Inventado", "duty": duty}, {"target": target, "duty": "Asesor de tienda"}):
             data["level_gap"] = gap
             with self.assertRaises(InvalidAnalysisError):
-                validate_analysis(data, **context)
+                validate_analysis(data, rubric_version=3, **context)
 
     def test_voluntary_change_and_unknown_scope_preserve_fit(self):
         for title in ("Asesor en tienda", "Asesor estratégico"):
             data = self.payload()
             data["level_gap"] = {"target": "", "duty": ""}
-            result = validate_analysis(data, search_phrases=[title], vacancy_facts={"title": title})
+            result = validate_analysis(data, rubric_version=3, search_phrases=[title], vacancy_facts={"title": title})
             self.assertEqual(result["score"], 5)
             self.assertIsNone(result["level_limit"])
 
@@ -93,7 +93,7 @@ class StarRubricSchemaTests(SimpleTestCase):
             data["score_breakdown"]["alignment"].update(score=0, status="contradicho")
             data["level_gap"] = {"target": "Coordinación comercial", "duty": duty}
             with self.assertRaises(InvalidAnalysisError) as caught:
-                validate_analysis(data, search_phrases=["Coordinación comercial"],
+                validate_analysis(data, rubric_version=3, search_phrases=["Coordinación comercial"],
                                   vacancy_facts={"responsibilities": duty})
             self.assertEqual(caught.exception.code, "analysis.level.uncertain")
 
@@ -103,7 +103,7 @@ class StarRubricSchemaTests(SimpleTestCase):
         duty = "Atender compradores. Reporta al coordinador, sin personal a cargo."
         vacancy = {"title": "Asesor comercial", "description": duty}
         goals = ["Coordinación comercial", "Jefatura de ventas"]
-        result = validate_analysis(data, search_phrases=goals, vacancy_facts=vacancy)
+        result = validate_analysis(data, rubric_version=3, search_phrases=goals, vacancy_facts=vacancy)
         self.assertEqual(result["score"], Decimal("2.5"))
         self.assertIn(result["level_limit"]["duty"], duty)
         self.assertEqual(result["score_breakdown"]["alignment"]["score"], 0)
@@ -112,7 +112,7 @@ class StarRubricSchemaTests(SimpleTestCase):
             (goals, "Gestionar ventas y registrar datos en CRM."),
             (goals, "Dirigir un equipo de ventas. " + duty),
         ]:
-            result = validate_analysis(data, search_phrases=alternatives,
+            result = validate_analysis(data, rubric_version=3, search_phrases=alternatives,
                                        vacancy_facts={**vacancy, "description": text})
             self.assertIsNone(result["level_limit"])
             self.assertEqual(result["score"], 5 if len(alternatives) > 2 or text.startswith("Dirigir") else 4)
@@ -131,7 +131,7 @@ class StarRubricSchemaTests(SimpleTestCase):
             with self.subTest(title=title, duty=duty):
                 data = self.payload()
                 data["level_gap"] = {"target": "", "duty": ""}
-                result = validate_analysis(data, search_phrases=[goal],
+                result = validate_analysis(data, rubric_version=3, search_phrases=[goal],
                                            vacancy_facts={"title": title, "responsibilities": duty})
                 self.assertEqual(result["score"], expected)
                 if duty.startswith("Liderar"):
@@ -147,10 +147,10 @@ class StarRubricSchemaTests(SimpleTestCase):
         item.update(score=0, status="contradicho", evidence="Trayectoria de liderazgo frente a tareas bajo tutoría.")
         data["gaps"] = ["Diferencia de nivel entre el liderazgo previo y las tareas individuales."]
         with self.assertRaises(InvalidAnalysisError):
-            validate_explicit_target(validate_analysis(data), [target], {"title": target})
+            validate_explicit_target(validate_analysis(data, rubric_version=3), [target], {"title": target})
         item.update(evidence="Las funciones se limitan a vender licencias, sin desarrollo.")
         data["gaps"] = ["La oferta es de ventas."]
-        validate_explicit_target(validate_analysis(data), [target], {"title": target})
+        validate_explicit_target(validate_analysis(data, rubric_version=3), [target], {"title": target})
 
     def test_caps_do_not_stack_or_promote_lower_scores(self):
         data = self.payload()
@@ -165,12 +165,12 @@ class StarRubricSchemaTests(SimpleTestCase):
             ([missing, other], 3, "multiple"), ([missing, other, conflict], 2.5, "contradiction"),
         ]:
             data["critical_requirements"] = items
-            result = validate_analysis(data, **context)
+            result = validate_analysis(data, rubric_version=3, **context)
             self.assertEqual(result["score"], expected)
             self.assertEqual(result["score_limit"]["code"], code)
             self.assertEqual(len(result["deductions"]), int(conflict in items))
         data["score_breakdown"]["skills"].update(score=0, status="sin_evidencia")
-        result = validate_analysis(data, **context)
+        result = validate_analysis(data, rubric_version=3, **context)
         self.assertEqual(result["score"], 2)
         self.assertIsNone(result["score_limit"])
 
@@ -180,7 +180,7 @@ class StarRubricSchemaTests(SimpleTestCase):
             dict(requirement="SAP deseable", status="sin_evidencia"),
             dict(requirement="Licencia opcional", status="contradicho", evidence="Sin licencia"),
         ]
-        result = validate_analysis(data)
+        result = validate_analysis(data, rubric_version=3)
         self.assertEqual(result["score"], 5)
         self.assertFalse(result["deductions"])
         self.assertIsNone(result["score_limit"])
@@ -195,6 +195,6 @@ class StarRubricSchemaTests(SimpleTestCase):
             ("Liderar a doce vendedores.", 5),
         ]:
             facts = {"title": "Coordinador comercial", "responsibilities": text}
-            result = validate_analysis(data, vacancy_facts=facts, search_phrases=["Coordinador comercial"])
+            result = validate_analysis(data, rubric_version=3, vacancy_facts=facts, search_phrases=["Coordinador comercial"])
             self.assertEqual(result["score"], expected)
             self.assertEqual(bool(result["gaps"]), expected == 4)

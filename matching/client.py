@@ -94,7 +94,7 @@ def request_model_analysis(
             search_phrases = [selected]
             prompt += (
                 "\n\nEl título coincide exactamente con una meta elegida. No penalices el nivel, "
-                "la supervisión ni una trayectoria superior en ningún criterio. Usa alignment=1 "
+                "la supervisión ni una trayectoria superior en ningún criterio. Usa alignment=0.5 "
                 "con status cumple salvo conflicto funcional concreto. Explica cualquier carencia "
                 "real sin inferir falta de interés por el cargo. La persona acepta el nivel ofertado. "
                 "No menciones rangos previos en gaps. Si no hay brechas devuelve gaps vacío. "

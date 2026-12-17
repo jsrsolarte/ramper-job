@@ -17,7 +17,7 @@ class RelevantGoalsTests(SimpleTestCase):
     def evaluate(self, title, duty, goals=None, version=14, gap=None):
         payload = fixtures.StarRubricSchemaTests().payload()
         payload["level_gap"] = gap or {"target": "", "duty": ""}
-        return validate_analysis(payload, prompt_version=version, search_phrases=goals or self.goals,
+        return validate_analysis(payload, rubric_version=3, prompt_version=version, search_phrases=goals or self.goals,
                                  vacancy_facts={"title": title, "description": duty})
 
     def test_mixed_goals_and_reversed_order(self):

@@ -40,12 +40,12 @@ def discard_stale_recommendations(retention_days=None):
         vacancy=OuterRef("vacancy"),
         status=VacancyAnalysis.Status.COMPLETED,
         profile_revision__version=F("profile__revision_number"),
-        matching_config__rubric_version=RUBRIC_VERSION,
+        matching_config__rubric_version__in=(3, RUBRIC_VERSION),
     ).order_by("-created_at", "-pk").values("pk")[:1]
     candidates = VacancyAnalysis.objects.filter(
         status=VacancyAnalysis.Status.COMPLETED,
         profile_revision__version=F("profile__revision_number"),
-        matching_config__rubric_version=RUBRIC_VERSION,
+        matching_config__rubric_version__in=(3, RUBRIC_VERSION),
         score_stars__isnull=False,
     ).exclude(score_breakdown={}).annotate(latest_result_id=Subquery(latest_result))
     candidates = candidates.filter(pk=F("latest_result_id")).select_related(
@@ -68,7 +68,7 @@ def discard_stale_recommendations(retention_days=None):
                 profile=profile,
                 profile_revision__version=profile.revision_number,
                 status=VacancyAnalysis.Status.COMPLETED,
-                matching_config__rubric_version=RUBRIC_VERSION,
+                matching_config__rubric_version__in=(3, RUBRIC_VERSION),
                 score_stars__isnull=False,
             ).filter(
                 pk=Subquery(
@@ -77,7 +77,7 @@ def discard_stale_recommendations(retention_days=None):
                         vacancy=OuterRef("vacancy"),
                         status=VacancyAnalysis.Status.COMPLETED,
                         profile_revision__version=F("profile__revision_number"),
-                        matching_config__rubric_version=RUBRIC_VERSION,
+                        matching_config__rubric_version__in=(3, RUBRIC_VERSION),
                     ).order_by("-created_at", "-pk").values("pk")[:1]
                 )
             ).exclude(score_breakdown={}).first()

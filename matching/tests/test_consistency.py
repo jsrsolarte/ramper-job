@@ -19,7 +19,7 @@ class ConsistencyTests(SimpleTestCase):
             ]
         vacancy = dict(title="Líder de logística", responsibilities="Dirigir un equipo de logística.")
         saved = deepcopy(payload)
-        result = validate_analysis(payload, prompt_version=version, vacancy_facts=vacancy, search_phrases=[goal])
+        result = validate_analysis(payload, rubric_version=3, prompt_version=version, vacancy_facts=vacancy, search_phrases=[goal])
         self.assertEqual(payload, saved)
         return result
 
@@ -105,7 +105,7 @@ class ConsistencyTests(SimpleTestCase):
             data = fixtures.StarRubricSchemaTests().payload()
             data["critical_requirements"] = [
                 dict(requirement=requirement, status="contradicho", evidence=evidence)]
-            result = validate_analysis(data, prompt_version=17, profile_evidence=facts)
+            result = validate_analysis(data, rubric_version=3, prompt_version=17, profile_evidence=facts)
             self.assertEqual(result["score"], expected)
             self.assertEqual(bool(result["deductions"]), expected == 2.5)
 
@@ -120,7 +120,7 @@ class ConsistencyTests(SimpleTestCase):
             data["level_gap"] = {"target": "", "duty": ""}
             data["critical_requirements"] = [
                 dict(requirement=requirement, status="contradicho", evidence=facts[0]["source_excerpt"])]
-            result = validate_analysis(data, profile_evidence=facts, prompt_version=18,
+            result = validate_analysis(data, rubric_version=3, profile_evidence=facts, prompt_version=18,
                                        vacancy_facts={"description": text})
             self.assertEqual(result["score"], expected)
             self.assertEqual(bool(result["deductions"]), expected == 2.5)

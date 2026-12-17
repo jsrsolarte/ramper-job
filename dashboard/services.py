@@ -283,6 +283,9 @@ def apply_discovery_score_threshold(profile, vacancy, score, *, now=None, analys
         discovery.auto_discard_evaluated_at = now
         discovery.save(update_fields=["auto_discard_evaluated_at"])
 
+    if analysis is not None:
+        analysis.score_breakdown["decision_threshold"] = str(threshold)
+        analysis.save(update_fields=["score_breakdown"])
     follow = VacancyFollowUp.objects.select_for_update().filter(profile=profile, vacancy=vacancy).first()
     if follow and (follow.archived_at or not follow.score_managed or
                    follow.status not in (VacancyFollowUp.Status.PENDING, VacancyFollowUp.Status.DISCARDED)):

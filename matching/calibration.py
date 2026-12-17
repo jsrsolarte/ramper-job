@@ -4,7 +4,7 @@ from decimal import Decimal
 
 from .role_scope import LEADERSHIP
 
-_TRAINING = re.compile(r"\b(?:aprendiz(?:aje)?|practicante|pasant[eí]\w*|prácticas?|internship|trainee)\b", re.I)
+_TRAINING = re.compile(r"\b(?:aprendiz|contrato de aprendizaje|practicante|pasant[eí]\w*|prácticas? (?:profesionales|universitarias)|internship|trainee)\b", re.I)
 _SUPPORT = re.compile(r"\b(?:auxiliar|ayudante|mensajer[oa]|operari[oa]|repartidor|asesor(?:a)?|asistente)\b", re.I)
 _SENIOR = re.compile(r"\b(?:s[eé]nior|sr|director(?:a)?|gerente|lider[oé]|arquitect[oa])\b", re.I)
 _TECH = re.compile(
@@ -69,7 +69,9 @@ def calibrate(scores, requirements, gaps, vacancy, facts, goals, accepted, incom
     # An undergraduate degree alone cannot certify a mandatory postgraduate qualification.
     for key in ("education", "requirements", "description"):
         match = _ADVANCED.search(vacancy.get(key) or "")
-        if not match or re.search(r"\b(?:deseable|opcional|preferible|o equivalente)\b",
+        if not match or re.search(r"\b(?:no|sin)\s*$", match.string[:match.start()], re.I):
+            continue
+        if re.search(r"\b(?:deseable|opcional|preferible|o equivalente)\b",
                                   match.string[match.end():match.end()+45], re.I):
             continue
         if not any(_SPECIALIZATION.search(t) for t in excerpts):

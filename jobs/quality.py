@@ -184,11 +184,11 @@ def build_vacancy_facts(vacancy):
     portal = []
     for key in labor_fields:
         original = fields[key]["value"]
-        original, before = _without_portal(original), original
-        if original != before:
+        labor = _without_portal(original)
+        if labor != original:
             portal.append(key)
-        cleaned = _without_company(original)
-        if original != cleaned:
+        cleaned = _without_company(labor)
+        if labor != cleaned:
             filtered.append(key)
         fields[key]["value"] = _clean(cleaned, FIELD_LIMITS[key])
     facts = {key: item["value"] for key, item in fields.items() if item["value"]}

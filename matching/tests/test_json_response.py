@@ -156,7 +156,10 @@ class ModelJSONResponseTests(SimpleTestCase):
         structured = post.call_args.kwargs["json"]["response_format"]
         self.assertEqual(structured["type"], "json_schema")
         schema = structured["json_schema"]
-        self.assertEqual(schema["name"], "vacancy_score_v3")
+        self.assertEqual(schema["name"], "vacancy_score_v4")
+        self.assertEqual(set(schema["schema"]["properties"]["score_breakdown"]["required"]),
+                         {"skills", "experience", "alignment", "education", "profile_criteria",
+                          "functions", "responsibility"})
         self.assertTrue(schema["strict"])
         self.assertEqual(schema["schema"]["properties"]["score_breakdown"]["properties"]["skills"]["properties"]["score"]["multipleOf"], 0.05)
 

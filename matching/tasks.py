@@ -517,7 +517,9 @@ def queue_organization(analysis):
         vacancy=analysis.vacancy,
         defaults={"auto_discard_threshold": analysis.profile.min_score or 0},
     )
-    if discovery.auto_discard_threshold > 0 and analysis.score_stars < discovery.auto_discard_threshold:
+    from decimal import Decimal
+    threshold = Decimal(analysis.score_breakdown.get("decision_threshold", discovery.auto_discard_threshold))
+    if threshold > 0 and analysis.score_stars < threshold:
         analysis.organization_status = VacancyAnalysis.OrganizationStatus.DEFERRED
         analysis.save(update_fields=["organization_status", "updated_at"])
         return None

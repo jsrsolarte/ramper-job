@@ -1,6 +1,6 @@
 import re
 from jobs.quality import duty_clauses, duty_sources
-from .conflicts import resolve_conflict
+from .conflicts import recover_english_minimum, resolve_conflict
 from decimal import Decimal, InvalidOperation
 from django.db import transaction
 from django.utils import timezone
@@ -366,6 +366,8 @@ def validate_analysis(payload: dict, *, rubric_version: int = RUBRIC_VERSION, pr
         )
     if prompt_version >= 19:
         critical_requirements = [item for item in critical_requirements if item.get("correction") != "duplicate_conflict"]
+    if rubric_version == 4 and prompt_version >= 20:
+        recover_english_minimum(critical_requirements, profile_evidence, listing)
     if critical_deduction is None:
         critical_deduction = "1.0"
     deduction_per_requirement = Decimal(str(critical_deduction))
@@ -415,6 +417,7 @@ def validate_analysis(payload: dict, *, rubric_version: int = RUBRIC_VERSION, pr
                 uncertain = not _LEADERSHIP_GOAL.search(title) and not _LEADS_TEAM.search(duties)
             if (uncertain or individual) and not mismatch:
                 gaps = ["Confirma el alcance de las decisiones y la responsabilidad sobre el equipo.", *gaps[:2]]
+    reasons = _string_list(payload.get("reasons"), "razones")
     confidence = None
     extra_limit = None
     if rubric_version == 4:
@@ -423,6 +426,7 @@ def validate_analysis(payload: dict, *, rubric_version: int = RUBRIC_VERSION, pr
         extra_limit, confidence = calibrate(
             score_breakdown, critical_requirements, gaps, vacancy_facts or {}, profile_evidence or [],
             search_phrases, accepted, incomplete, individual, bool(gap),
+            reasons,
         )
     raw_total = sum((item["score"] for item in score_breakdown.values()), Decimal("0.0"))
     # Retain precision for audit, but make every eligibility decision on visible stars.
@@ -457,7 +461,7 @@ def validate_analysis(payload: dict, *, rubric_version: int = RUBRIC_VERSION, pr
         "score_breakdown": score_breakdown,
         "critical_requirements": critical_requirements,
         "deductions": deductions,
-        "reasons": _string_list(payload.get("reasons"), "razones"),
+        "reasons": reasons,
         "gaps": gaps,
     }
 

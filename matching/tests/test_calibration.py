@@ -52,6 +52,29 @@ class CalibrationTests(SimpleTestCase):
         raw = {"details": {"requirements": noise}}
         self.assertFalse(build_vacancy_facts(Vacancy(raw_data=raw))["quality"]["essential_content_sufficient"])
         self.assertEqual(raw["details"]["requirements"], noise)
+        raw["details"]["requirements"] = "Palabras clave: " + "líder, gerente, manager, jefe, " * 6
+        self.assertFalse(build_vacancy_facts(Vacancy(source="computrabajo_co", raw_data=raw))["quality"]["essential_content_sufficient"])
         result = self.check(duties=False, req="Se requiere experiencia en distribución y planificación de transportes nacionales." + noise)
         self.assertEqual(result["confidence"]["level"], "baja")
         self.assertEqual(result["score"], 3)
+
+    def test_english_minimum_without_model_conflict(self):
+        for status in [None, "sin_evidencia", "cumple", "contradicho"]:
+            data = perfect()
+            if status:
+                data["critical_requirements"] = [dict(requirement="Inglés C1", status=status, evidence="Inglés B1")]
+            for condition, quote, expected in [
+                ("Inglés C1 obligatorio", "Inglés B1", 1),
+                ("Se requiere inglés nivel C1", "Inglés intermedio B2", 1),
+                ("Inglés C1 deseable", "Inglés B1", 0),
+                ("Inglés C1 obligatorio", "Inglés C2", 0),
+                ("Inglés C1 obligatorio", "Curso de inglés B1", 0),
+                ("Inglés C1 obligatorio", "Inglés B1. Inglés C2", 0),
+            ]:
+                with self.subTest(status=status, quote=quote, condition=condition):
+                    out = validate_analysis(data, vacancy_facts={"requirements": condition},
+                                            profile_evidence=[dict(id="f1", source_excerpt=quote)])
+                    self.assertEqual(len(out["deductions"]), expected)
+                    if expected:
+                        self.assertEqual(out["critical_requirements"][0]["source_fact_id"], "f1")
+                        self.assertLessEqual(out["score"], 2.5)

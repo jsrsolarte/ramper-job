@@ -9,7 +9,10 @@ _SUPPORT = re.compile(r"\b(?:auxiliar|ayudante|mensajer[oa]|operari[oa]|repartid
 _SENIOR = re.compile(r"\b(?:s[eé]nior|sr|director(?:a)?|gerente|lider[oé]|arquitect[oa])\b", re.I)
 _TECH = re.compile(
     r"(?<!\w)(?:angular|react|vue|python|java|javascript|typescript|node\.js|django|flask|"
-    r"docker|kubernetes|aws|azure|terraform|sap|wms|tms|power bi|sql|excel|salesforce)(?!\w)", re.I,
+    r"docker|kubernetes|aws|azure|terraform|sap|wms|tms|power bi|sql|excel|salesforce|"
+    r"golang|c\+\+|c#|\.net|kotlin|flutter|android|swift|laravel|php|fastapi|spring boot|"
+    r"git|linux|tableau|postgresql|mysql|oracle|mongodb|grafana|prometheus|langchain|"
+    r"power apps|power automate|jira|siem|erp|crm|inventarios|última milla)(?!\w)", re.I,
 )
 _DENIAL = re.compile(
     r"\b(?:no (?:se )?(?:menciona|figura|aparece|hay mención|señala)|"
@@ -41,10 +44,10 @@ def check_absence(texts, facts):
                                            "La respuesta niega una competencia citada en la evidencia.")
 
 
-def calibrate(scores, requirements, gaps, vacancy, facts, goals, accepted, incomplete, individual, level_gap):
+def calibrate(scores, requirements, gaps, vacancy, facts, goals, accepted, incomplete, individual, level_gap, reasons):
     title = vacancy.get("title") or ""
     excerpts = [f.get("source_excerpt") or "" for f in facts]
-    check_absence([*gaps, *(v["evidence"] for v in scores.values()),
+    check_absence([*reasons, *gaps, *(v["evidence"] for v in scores.values()),
                    *(v["evidence"] for v in requirements)], facts)
     limits = []
 
@@ -72,7 +75,7 @@ def calibrate(scores, requirements, gaps, vacancy, facts, goals, accepted, incom
         if not match or re.search(r"\b(?:no|sin)\s*$", match.string[:match.start()], re.I):
             continue
         if re.search(r"\b(?:deseable|opcional|preferible|o equivalente)\b",
-                                  match.string[match.end():match.end()+45], re.I):
+                     match.string[match.end():match.end()+45], re.I):
             continue
         if not any(_SPECIALIZATION.search(t) for t in excerpts):
             scores["education"].update(score=Decimal(0), status="sin_evidencia",
@@ -87,7 +90,7 @@ def calibrate(scores, requirements, gaps, vacancy, facts, goals, accepted, incom
         break
 
     if not any(excerpts) or incomplete or scores["functions"]["status"] == "sin_evidencia":
-        confidence = ("baja", "Falta evidencia del perfil o de las tareas del puesto.")
+        confidence = ("baja", "Falta evidencia para contrastar el perfil con las tareas del puesto.")
     elif (any(r["status"] == "sin_evidencia" for r in requirements)
           or any(c["status"] == "sin_evidencia" for c in scores.values())
           or (vacancy.get("quality") or {}).get("detail_status") != "confirmed"):

@@ -85,3 +85,33 @@ def resolve_conflict(item, facts, listing):
     quote, fact_id = matches[0]
     return {"requirement": conditions[0], "evidence": quote, "source_fact_id": fact_id,
             "correction": "verified_" + topic}
+
+
+# Only recover omitted requirements when the minimum and the language are
+# adjacent. A licence C1 in the same sentence is not an English level.
+_ENGLISH_LEVEL = re.compile(
+    r"\b(?:ingles|english)\s*[:\-]?\s*(?:nivel\s+)?(?:minimo\s+)?(?:de\s+)?[abc][12]\b"
+)
+
+
+def recover_english_minimum(requirements, facts, listing):
+    """Verify an unambiguous mandatory CEFR mismatch even if the model omitted it."""
+    if not listing or not facts or any(i.get("correction") == "verified_english" for i in requirements):
+        return
+    proof = resolve_conflict({"requirement": "Inglés"}, facts, listing)
+    if not proof:
+        return
+    condition = _fold(proof["requirement"])
+    quote = _fold(proof["evidence"])
+    if (not _ENGLISH_LEVEL.search(condition) or not _REQUIRED.search(condition)
+            or not re.search(r"\b(?:ingles|english)\s*[:\-]?\s*(?:nivel\s+|es\s+|intermedio\s+|basico\s+)?[abc][12]\b", quote)
+            or re.search(r"\b(?:no|sin|antes|anteriormente|objetivo|requisito|exigia|deseado)\b", quote)):
+        return
+    item = next((r for r in requirements if _LANGUAGE.search(_fold(r["requirement"]))
+                 and _LEVEL.findall(_fold(r["requirement"])) in ([], _LEVEL.findall(condition))), None)
+    if item is None:
+        item = {}
+        requirements.append(item)
+    else:
+        item["original_status"] = item["status"]
+    item.update(proof, status="contradicho")

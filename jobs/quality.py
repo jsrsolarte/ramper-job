@@ -185,6 +185,8 @@ def build_vacancy_facts(vacancy):
     for key in labor_fields:
         original = fields[key]["value"]
         labor = _without_portal(original)
+        if vacancy.source == "computrabajo_co" and key == "requirements":
+            labor = re.split(r"\bPalabras clave\s*:", labor, maxsplit=1, flags=re.I)[0].strip()
         if labor != original:
             portal.append(key)
         cleaned = _without_company(labor)

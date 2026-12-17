@@ -107,7 +107,7 @@ class ApplicantStatisticsTests(TestCase):
         self.assertEqual(statistics["archived_count"], 1)
         self.assertNotIn(other.vacancy.title, str(statistics))
 
-    def test_tracking_counts_ignore_profile_score_threshold_and_historical_date_range(self):
+    def test_tracking_counts_ignore_score_threshold_but_exclude_expired_automatic_results(self):
         completed = self._analysis(
             self.profile,
             self.revision,
@@ -121,6 +121,11 @@ class ApplicantStatisticsTests(TestCase):
             first_found_at=timezone.now() - timedelta(days=500),
         )
 
+        expired = build_applicant_statistics(self.profile)
+        self.assertEqual(expired["follow_up_total"], 0)
+        self.assertEqual(expired["discovered_count"], 1)
+        self._analysis(self.profile, self.revision, title="Vigente bajo el mínimo",
+                       status=VacancyAnalysis.Status.COMPLETED, score=1)
         statistics = build_applicant_statistics(self.profile)
 
         self.assertEqual(statistics["follow_up_total"], 1)

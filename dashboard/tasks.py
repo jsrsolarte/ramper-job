@@ -8,7 +8,7 @@ from django.utils import timezone
 
 from dashboard.models import VacancyFollowUp
 from dashboard.services import discard_follow_up
-from matching.models import RUBRIC_VERSION, VacancyAnalysis
+from matching.models import ProfileVacancyDiscovery, RUBRIC_VERSION, VacancyAnalysis
 from profiles.locations import vacancy_location_is_eligible
 from profiles.models import Profile
 from operations.parameters import (
@@ -91,10 +91,15 @@ def discard_stale_recommendations(retention_days=None):
                 continue
 
             pending_since = follow_up.state_changed_at if follow_up else analysis.completed_at
+            # An explicit restoration keeps its own retention period.
+            if not follow_up or follow_up.score_managed:
+                pending_since = ProfileVacancyDiscovery.objects.filter(
+                    profile=profile, vacancy=analysis.vacancy,
+                ).values_list("first_found_at", flat=True).first() or pending_since
             if pending_since is None or pending_since > cutoff:
                 continue
 
-            _follow_up, changed = discard_follow_up(profile, analysis.vacancy, now=now)
+            _follow_up, changed = discard_follow_up(profile, analysis.vacancy, now=now, automatic=True)
             discarded += int(changed)
 
     logger.info("recommendations_auto_discarded count=%s cutoff=%s", discarded, cutoff.isoformat())

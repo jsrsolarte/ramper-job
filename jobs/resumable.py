@@ -1,6 +1,7 @@
 import logging
 import time
 import uuid
+from dataclasses import replace
 from datetime import timedelta
 
 from celery import shared_task
@@ -59,14 +60,18 @@ def _listing_to_json(listing):
         "location": listing.location,
         "description": listing.description,
         "original_url": listing.original_url,
-        "raw_data": {
-            **(listing.raw_data or {}),
-            **({"listing_description": listing.description}
-               if listing.description and not (listing.raw_data or {}).get("details_fetch") else {}),
-        },
+        "raw_data": listing.raw_data or {},
         "salary": listing.salary,
         "contract_type": listing.contract_type,
     }
+
+
+def _keep_card_summary(original, detailed):
+    if not original.description or (original.raw_data or {}).get("details_fetch"):
+        return detailed
+    raw = dict(detailed.raw_data or {})
+    raw["listing_description"] = (original.raw_data or {}).get("listing_description") or original.description
+    return replace(detailed, raw_data=raw)
 
 
 def _listing_from_json(value):
@@ -850,7 +855,7 @@ def process_refresh_work_item(work_item_id):
                 fetched = exc.listings
                 detail_available = False
             for (index, _original), detailed_listing in zip(to_fetch, fetched):
-                listings[index] = detailed_listing
+                listings[index] = _keep_card_summary(_original, detailed_listing)
             detail_received = sum(
                 1 for listing in fetched
                 if (listing.raw_data or {}).get("details_fetch", {}).get("status") == "confirmed"

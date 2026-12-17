@@ -29,7 +29,7 @@ def build_applicant_statistics(profile, *, now=None):
 
     revision = None
     if profile:
-        current_dashboard_analyses, revision, _archived_ids = current_score_analyses(profile)
+        current_dashboard_analyses, revision, _archived_ids = current_score_analyses(profile, now=now)
         follow_up_counts = dashboard_follow_up_counts(profile, current_dashboard_analyses)
         archived_count = VacancyFollowUp.objects.filter(
             profile=profile,

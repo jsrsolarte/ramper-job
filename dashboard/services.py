@@ -2,7 +2,7 @@ from datetime import timedelta
 from dataclasses import dataclass
 
 from django.db import transaction
-from django.db.models import Exists, F, Max, OuterRef, Subquery
+from django.db.models import Exists, F, Max, OuterRef, Q, Subquery
 from django.utils import timezone
 
 from dashboard.models import RecommendationEvent, VacancyFollowUp
@@ -62,7 +62,6 @@ def current_score_analyses(profile, *, now=None):
     protected = VacancyFollowUp.objects.filter(
         profile=profile, score_managed=False, archived_at__isnull=True,
     ).values("vacancy_id")
-    from django.db.models import Q
     visible = Q(vacancy_id__in=protected) | (
         Q(vacancy__is_active=True) & ~Q(vacancy_id__in=_expired_ids(profile, now or timezone.now()))
     )
@@ -247,7 +246,7 @@ def mark_recommendations_reviewed(profile, requested_cutoff):
 
 
 @transaction.atomic
-def discard_follow_up(profile, vacancy, *, now=None):
+def discard_follow_up(profile, vacancy, *, now=None, automatic=False):
     """Move a profile's follow-up to discarded and preserve its previous stage."""
     now = now or timezone.now()
     follow_up = (
@@ -260,6 +259,7 @@ def discard_follow_up(profile, vacancy, *, now=None):
             profile=profile,
             vacancy=vacancy,
             status=VacancyFollowUp.Status.DISCARDED,
+            score_managed=automatic,
             previous_status=VacancyFollowUp.Status.PENDING,
             state_changed_at=now,
         )
@@ -268,7 +268,7 @@ def discard_follow_up(profile, vacancy, *, now=None):
     if follow_up.status == VacancyFollowUp.Status.DISCARDED:
         return follow_up, False
 
-    follow_up.score_managed = False
+    follow_up.score_managed = automatic
     follow_up.previous_status = follow_up.status
     follow_up.status = VacancyFollowUp.Status.DISCARDED
     follow_up.state_changed_at = now

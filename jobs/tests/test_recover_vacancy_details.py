@@ -14,7 +14,7 @@ from dashboard.services import dashboard_tabs
 from jobs.connectors.base import JobListing, mark_details_confirmed, SourceUnavailable
 from jobs.connectors.computrabajo import ComputrabajoConnector
 from jobs.management.commands.recover_vacancy_details import candidates, persist
-from jobs.resumable import _listing_to_json
+from jobs.resumable import _keep_card_summary
 from jobs.services import confirmed_listing_details, save_listing
 from matching.models import ProfileVacancyDiscovery, VacancyAnalysis
 from matching.services import get_active_matching_config
@@ -48,7 +48,7 @@ class RecoveryTests(TestCase):
             self.assertEqual(details.get("description"), TEXT if ok else None)
 
     def test_card_survives_cached_detail_and_reopens_only_provisional(self):
-        self.assertEqual(_listing_to_json(self.result)["raw_data"]["listing_description"], TEXT)
+        self.assertEqual(_keep_card_summary(self.result, self.card).raw_data["listing_description"], TEXT)
         v, _ = save_listing(confirmed_listing_details(self.result))
         self.assertTrue(v._materially_changed)
         self.assertEqual(v.quality_facts["quality"]["essential_content_source"], "listing_description")
@@ -111,3 +111,16 @@ class RecoveryTests(TestCase):
         self.d.first_found_at = timezone.now() - timedelta(days=365)
         self.d.save()
         self.assertEqual(dashboard_tabs(self.p).pending, [])
+
+    def test_daily_cleanup_cannot_reintroduce_expired_items(self):
+        from dashboard.tasks import discard_stale_recommendations
+
+        self.d.first_found_at = timezone.now() - timedelta(days=10)
+        self.d.save()
+        self.a.is_provisional = False
+        self.a.score_breakdown = {"skills": {"score": 1}}
+        self.a.save()
+        discard_stale_recommendations.run()
+        follow = VacancyFollowUp.objects.get(profile=self.p, vacancy=self.v)
+        self.assertTrue(follow.score_managed)
+        self.assertEqual(dashboard_tabs(self.p).scored, [])

@@ -93,6 +93,9 @@
             <summary>Ver detalles del análisis</summary>
             <div class="match-details-content">
               {% if analysis.score_breakdown %}<section><h3>Desglose del puntaje</h3>
+              {% if analysis.score_breakdown.low_score_review %}
+                <p><strong>Revisión de nota baja</strong> · {{ analysis.score_breakdown.low_score_review.reason }}</p>
+              {% endif %}
               {% if analysis.score_breakdown.confidence %}
                 <p><strong>Confianza {{ analysis.score_breakdown.confidence.level }}</strong> · {{ analysis.score_breakdown.confidence.reason }}</p>
               {% endif %}<ul class="rubric-breakdown">{% for item in analysis.rubric_details %}<li><strong>{{ item.label }} · {{ item.score|floatformat:-2 }}/{{ item.max_score }}</strong><span>{{ item.status }}</span>{% if item.evidence %}<p>{{ item.evidence }}</p>{% endif %}</li>{% endfor %}</ul>{% if analysis.score_breakdown.level_limit %}<h4>Máximo de 2,5 estrellas por nivel de responsabilidad</h4><p>Buscas «{{ analysis.score_breakdown.level_limit.target }}». La oferta indica «{{ analysis.score_breakdown.level_limit.duty }}».</p>{% endif %}{% if analysis.score_breakdown.score_limit %}

@@ -31,12 +31,16 @@ CONCISE_ANALYSIS_INSTRUCTION = (
     "Evita repetir la misma idea y omite contexto que no cambie el puntaje. Conserva cada campo requerido, "
     "toda evidencia necesaria para justificar puntajes y deducciones, y no inventes información."
 )
-COMPACT_SCORE_SUMMARY_INSTRUCTION = (
+_OLD_SUMMARY = (
     "En reasons y gaps incluye como máximo tres elementos en cada lista, con frases breves y concretas; "
     "prioriza la información relevante para la decisión y evita repetir literalmente la evidencia del desglose. "
     "Estas listas son un resumen: conserva en score_breakdown la evidencia necesaria para cada criterio y "
     "enumera en critical_requirements todos los requisitos explícitos obligatorios, con su estado y evidencia, "
     "aunque haya más de tres. No omitas evidencia que justifique una deducción ni inventes información."
+)
+COMPACT_SCORE_SUMMARY_INSTRUCTION = (
+    "En reasons y gaps incluye como máximo tres elementos en cada lista, sin repetir el desglose. "
+    "Conserva todos los mínimos en critical_requirements aunque haya más de tres."
 )
 CONCISE_ORGANIZATION_INSTRUCTION = (
     "Consolida ideas repetidas y conserva cada dato distinto que ayude a comparar la vacante. "
@@ -114,7 +118,7 @@ def _base_analysis_prompt(config):
     if not config:
         return DEFAULT_ANALYSIS_PROMPT
     # Replace only generated instructions from the two staging candidates.
-    return config.analysis_prompt.replace("alignment es 1 (cumple)", "alignment es 0.5 (cumple)").replace(_OLD_CONFLICT_QUOTE, "").replace(_OLD_CONSISTENCY, "").strip()
+    return config.analysis_prompt.replace(_OLD_SUMMARY, COMPACT_SCORE_SUMMARY_INSTRUCTION).replace("alignment es 1 (cumple)", "alignment es 0.5 (cumple)").replace(_OLD_CONFLICT_QUOTE, "").replace(_OLD_CONSISTENCY, "").strip()
 
 
 DUTY_INSTRUCTION = (
@@ -234,6 +238,11 @@ def get_active_matching_config():
             CONSISTENCY_INSTRUCTION,
             CONFLICT_QUOTE_INSTRUCTION,
             VERIFICATION_INSTRUCTION,
+            "Antes de responder comprueba cada par status y score. Para máximos 0.25 y 0.75, "
+            "0.125 y 0.375 son inválidos. Si no hay preferencias aplicables, profile_criteria "
+            "es no_aplica con 0.25 y justificación. Contrasta las tareas transferibles una por "
+            "una aunque cambie el sector. Si faltan tareas usa sin_evidencia en functions, "
+            "sin extrapolar esa ausencia a skills ni experience. Explica qué falta verificar.",
         ),
         organization_prompt=_versioned_prompt(
             config.organization_prompt if config else DEFAULT_ORGANIZATION_PROMPT,

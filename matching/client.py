@@ -300,6 +300,13 @@ def _analysis_json_schema(rubric_version):
                 "score": {
                     "type": "number", "minimum": 0,
                     "maximum": criterion["max_score"], "multipleOf": precision,
+                    # Numeric enums cause HTTP 400 on strict structured routes.
+                    # The server independently verifies the range, step and status.
+                    "description": (
+                        f"cumple{' y no_aplica' if 'no_aplica' in statuses else ''}: {criterion['max_score']}. "
+                        "sin_evidencia y contradicho: 0. parcial: "
+                        + ", ".join(f"{i / 20:.2f}" for i in range(1, int(criterion["max_score"] * 20)))
+                    ),
                 },
                 "status": {"type": "string", "enum": statuses},
                 "evidence": {"type": "string", "maxLength": 240},
@@ -374,6 +381,9 @@ def _request_model_json(*, prompt: str, input_data: dict, temperature: float, js
     if stage == "scoring":
         messages = _messages(prompt, input_data)
         input_bytes = sum(len(message["content"].encode("utf-8")) for message in messages)
+    if stage == "scoring":
+        from .gateway import GROQ_SCORE_INPUT_BYTES
+        logger.info("scoring_input bytes=%d groq_size_eligible=%s", input_bytes, input_bytes <= GROQ_SCORE_INPUT_BYTES)
     primary = primary_route(stage, input_bytes=input_bytes)
     if primary:
         try:
@@ -438,6 +448,16 @@ def _compact_score_input(data):
     """Transport only. Keep every literal excerpt, ID and non-redundant fact."""
     from .evidence import normalized_text
 
+    # Keep maxima and any custom descriptions. Standard labels are already
+    # included verbatim in the system rubric.
+    params = data.get("matching_parameters") or {}
+    rubric = params.get("rubric") or {}
+    criteria = rubric.get("criteria")
+    if isinstance(criteria, dict):
+        compact = {key: {k: v for k, v in item.items()
+                         if k != "description" or v != RUBRIC_CRITERIA.get(key, {}).get("label")}
+                   if isinstance(item, dict) else item for key, item in criteria.items()}
+        data = {**data, "matching_parameters": {**params, "rubric": {**rubric, "criteria": compact}}}
     facts = data.get("profile_evidence")
     if not facts:
         return data

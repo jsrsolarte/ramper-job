@@ -35,7 +35,7 @@ class AnalysisSchemaTests(TestCase):
         )
         config = MatchingConfig.objects.create(
             version=1,
-            rubric_version=RUBRIC_VERSION,
+            rubric_version=4,
             analysis_prompt="Analiza la coincidencia.",
             organization_prompt="Organiza la descripción.",
         )
@@ -53,16 +53,18 @@ class AnalysisSchemaTests(TestCase):
 
     def test_valid_response_is_saved_as_completed(self):
         payload = {
-            "rubric_version": RUBRIC_VERSION,
+            "rubric_version": 4,
             "critical_requirements": [
                 {"requirement": "Manejo de SAP", "status": "contradicho", "evidence": "La vacante exige SAP y el CV indica que no lo conoce"}
             ],
             "score_breakdown": {
-                "skills": {"score": 2, "status": "cumple", "evidence": "Experiencia"},
+                "functions": {"score": 1.25, "status": "cumple", "evidence": "Funciones"},
+                "responsibility": {"score": 0.75, "status": "cumple", "evidence": "Mando"},
+                "skills": {"score": 1, "status": "cumple", "evidence": "Experiencia"},
                 "experience": {"score": 1, "status": "cumple", "evidence": "Procesos"},
-                "alignment": {"score": 1, "status": "cumple", "evidence": "Analista"},
-                "education": {"score": 0.5, "status": "cumple", "evidence": "Requisito"},
-                "profile_criteria": {"score": 0.5, "status": "cumple", "evidence": "Perfil"},
+                "alignment": {"score": 0.5, "status": "cumple", "evidence": "Analista"},
+                "education": {"score": 0.25, "status": "cumple", "evidence": "Requisito"},
+                "profile_criteria": {"score": 0.25, "status": "cumple", "evidence": "Perfil"},
             },
             "reasons": ["Experiencia relacionada"],
             "gaps": ["No indica inglés"],
@@ -133,7 +135,7 @@ class AnalysisSchemaTests(TestCase):
             {"requirement": "Turnos nocturnos", "status": "contradicho", "evidence": "Vacante exige turnos; perfil indica disponibilidad solo diurna"},
         ]}
         self.assertEqual(validate_v3(deducted)["score"], Decimal("2.5"))
-        self.assertEqual(validate_analysis(deducted, prompt_version=12)["score"], Decimal("3.0"))
+        self.assertEqual(validate_analysis(deducted, rubric_version=3, prompt_version=12)["score"], Decimal("3.0"))
         below_zero = {**valid, "score_breakdown": {
             "skills": {"score": 1, "status": "parcial", "evidence": "Experiencia básica"},
             "experience": {"score": 0, "status": "sin_evidencia", "evidence": ""},
@@ -225,16 +227,18 @@ class AnalysisSchemaTests(TestCase):
 
     def test_invalid_critical_requirement_is_not_saved_as_partial_analysis(self):
         payload = {
-            "rubric_version": RUBRIC_VERSION,
+            "rubric_version": 4,
             "critical_requirements": [
                 {"requirement": "r" * 181, "status": "cumple", "evidence": "e"},
             ],
             "score_breakdown": {
-                "skills": {"score": 2, "status": "cumple", "evidence": "x"},
+                "functions": {"score": 1.25, "status": "cumple", "evidence": "Funciones"},
+                "responsibility": {"score": 0.75, "status": "cumple", "evidence": "Mando"},
+                "skills": {"score": 1, "status": "cumple", "evidence": "x"},
                 "experience": {"score": 1, "status": "cumple", "evidence": "x"},
-                "alignment": {"score": 1, "status": "cumple", "evidence": "x"},
-                "education": {"score": 0.5, "status": "cumple", "evidence": "x"},
-                "profile_criteria": {"score": 0.5, "status": "cumple", "evidence": "x"},
+                "alignment": {"score": 0.5, "status": "cumple", "evidence": "x"},
+                "education": {"score": 0.25, "status": "cumple", "evidence": "x"},
+                "profile_criteria": {"score": 0.25, "status": "cumple", "evidence": "x"},
             },
             "reasons": ["No debe persistirse"],
             "gaps": [],

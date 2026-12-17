@@ -352,7 +352,11 @@ def select_evidence_for_vacancy(facts, vacancy, search_phrases=()):
         "education": {"education", "certification"},
         "profile_criteria": _ALLOWED_CATEGORIES,
     }
+    categories["functions"] = categories["skills"]
+    categories["responsibility"] = categories["experience"]
     queries = {
+        "functions": _tokens(all_text),
+        "responsibility": _tokens(title_text + " " + responsibility_text),
         "skills": _tokens(all_text + " " + keyword_text),
         "experience": _tokens(requirement_text + " " + responsibility_text),
         "alignment": _tokens(title_text + " " + preference_text),

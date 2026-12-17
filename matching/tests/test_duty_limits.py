@@ -24,7 +24,7 @@ class DutyTests(SimpleTestCase):
         payload = fixtures.StarRubricSchemaTests().payload()
         payload["level_gap"] = {"target": "", "duty": ""}
         payload["gaps"] = [gap] if gap else []
-        return validate_analysis(payload, prompt_version=version, vacancy_facts=facts, search_phrases=goals)
+        return validate_analysis(payload, rubric_version=3, prompt_version=version, vacancy_facts=facts, search_phrases=goals)
 
     def test_role_evidence(self):
         self.assertEqual(self.evaluate(self.work)["score_limit"]["code"], "individual")

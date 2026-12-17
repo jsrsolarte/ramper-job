@@ -10,6 +10,7 @@ from .score_scale import rounded_star_score
 from .role_scope import LEADERSHIP as _LEADERSHIP_GOAL, individual_work, relevant_goals
 from .models import (
     PROMPT_VERSION,
+    HISTORICAL_RUBRIC_CRITERIA_V3,
     RUBRIC_CRITERIA,
     RUBRIC_STATUSES,
     RUBRIC_VERSION,
@@ -97,7 +98,7 @@ def validate_explicit_target(result, phrases, vacancy):
     gaps = " ".join(result["gaps"])
     explanation = alignment["evidence"] + " " + gaps
     if _SENIORITY_PENALTY.search(gaps) or (
-        alignment["score"] < 1 and (_SENIORITY_PENALTY.search(explanation) or _LEVEL_CONFLICT.search(explanation))
+        alignment["score"] < alignment["max_score"] and (_SENIORITY_PENALTY.search(explanation) or _LEVEL_CONFLICT.search(explanation))
     ):
         raise InvalidAnalysisError("analysis.level.explicit_target", "La objeción de nivel contradice la meta elegida.")
 
@@ -338,7 +339,7 @@ def _score_limit(requirements, uncertain, individual, mismatch, incomplete, mate
 
 def validate_analysis(payload: dict, *, rubric_version: int = RUBRIC_VERSION, prompt_version=PROMPT_VERSION,
                       critical_deduction=None, search_phrases=(), vacancy_facts=None, profile_evidence=None) -> dict:
-    if rubric_version != RUBRIC_VERSION:
+    if rubric_version not in (3, RUBRIC_VERSION):
         raise InvalidAnalysisError("analysis.rubric.version_unsupported", "La versión de rúbrica solicitada ya no está activa.")
     if not isinstance(payload, dict):
         raise InvalidAnalysisError("analysis.schema.not_object", "La respuesta debe ser un objeto JSON.")
@@ -414,6 +415,15 @@ def validate_analysis(payload: dict, *, rubric_version: int = RUBRIC_VERSION, pr
                 uncertain = not _LEADERSHIP_GOAL.search(title) and not _LEADS_TEAM.search(duties)
             if (uncertain or individual) and not mismatch:
                 gaps = ["Confirma el alcance de las decisiones y la responsabilidad sobre el equipo.", *gaps[:2]]
+    confidence = None
+    extra_limit = None
+    if rubric_version == 4:
+        from .calibration import calibrate
+
+        extra_limit, confidence = calibrate(
+            score_breakdown, critical_requirements, gaps, vacancy_facts or {}, profile_evidence or [],
+            search_phrases, accepted, incomplete, individual, bool(gap),
+        )
     raw_total = sum((item["score"] for item in score_breakdown.values()), Decimal("0.0"))
     # Retain precision for audit, but make every eligibility decision on visible stars.
     raw_score = max(Decimal("0"), min(Decimal("5"), raw_total - sum(
@@ -430,6 +440,8 @@ def validate_analysis(payload: dict, *, rubric_version: int = RUBRIC_VERSION, pr
     if individual and filtered_scope and limit and limit[1] == "individual":
         limit = (Decimal("3"), "unconfirmed_role",
                  "Buscas liderazgo. El título operativo y la información disponible no permiten confirmar mando.")
+    if extra_limit and (not limit or extra_limit[0] < limit[0]):
+        limit = extra_limit
     if limit and raw_score > limit[0]:
         maximum, code, explanation = limit
         score_limit = {"before": float(raw_score), "maximum": float(maximum),
@@ -439,6 +451,7 @@ def validate_analysis(payload: dict, *, rubric_version: int = RUBRIC_VERSION, pr
     return {
         "score": total,
         "raw_score": raw_score,
+        "confidence": confidence,
         "level_limit": level_limit,
         "score_limit": score_limit,
         "score_breakdown": score_breakdown,
@@ -450,12 +463,12 @@ def validate_analysis(payload: dict, *, rubric_version: int = RUBRIC_VERSION, pr
 
 
 def _validate_score_breakdown(value, *, rubric_version=RUBRIC_VERSION):
-    if rubric_version != RUBRIC_VERSION:
+    if rubric_version not in (3, RUBRIC_VERSION):
         raise InvalidAnalysisError("analysis.rubric.version_unsupported", "La versión de rúbrica solicitada ya no está activa.")
-    if not isinstance(value, dict) or set(value) != set(RUBRIC_CRITERIA):
-        raise InvalidAnalysisError("analysis.rubric.criteria_set", "El desglose debe incluir exactamente los cinco criterios de la rúbrica.")
+    criteria = RUBRIC_CRITERIA if rubric_version == 4 else HISTORICAL_RUBRIC_CRITERIA_V3
+    if not isinstance(value, dict) or set(value) != set(criteria):
+        raise InvalidAnalysisError("analysis.rubric.criteria_set", "El desglose debe incluir exactamente los criterios de la rúbrica.")
     validated = {}
-    criteria = RUBRIC_CRITERIA
     for key, definition in criteria.items():
         item = value.get(key)
         if not isinstance(item, dict):
@@ -574,6 +587,7 @@ def save_validated_analysis(analysis, payload: dict, *, quality_context=None, va
     }
     analysis.score_breakdown = {
         **score_breakdown,
+        "confidence": result["confidence"],
         **({"level_limit": result["level_limit"]} if result["level_limit"] else {}),
         **({"score_limit": result["score_limit"]} if result["score_limit"] else {}),
         "critical_requirements": result["critical_requirements"],
@@ -599,7 +613,7 @@ def save_validated_analysis(analysis, payload: dict, *, quality_context=None, va
     ])
     from dashboard.services import apply_discovery_score_threshold
 
-    apply_discovery_score_threshold(analysis.profile, analysis.vacancy, result["score"])
+    apply_discovery_score_threshold(analysis.profile, analysis.vacancy, result["score"], analysis=analysis)
     return analysis
 
 
@@ -621,10 +635,8 @@ def save_provisional_analysis(analysis, quality_context):
         "score", "score_breakdown", "reasons", "gaps", "quality_context", "is_provisional",
         "error_message", "status", "organization_status", "processing_started_at", "completed_at", "updated_at",
     ])
-    from dashboard.services import apply_discovery_score_threshold
     from dashboard.services import register_recommendation_event
 
-    apply_discovery_score_threshold(analysis.profile, analysis.vacancy, Decimal("3.0"))
     register_recommendation_event(analysis.profile, analysis.vacancy, source_analysis=analysis)
     return analysis
 

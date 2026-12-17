@@ -114,7 +114,7 @@ def _base_analysis_prompt(config):
     if not config:
         return DEFAULT_ANALYSIS_PROMPT
     # Replace only generated instructions from the two staging candidates.
-    return config.analysis_prompt.replace(_OLD_CONFLICT_QUOTE, "").replace(_OLD_CONSISTENCY, "").strip()
+    return config.analysis_prompt.replace("alignment es 1 (cumple)", "alignment es 0.5 (cumple)").replace(_OLD_CONFLICT_QUOTE, "").replace(_OLD_CONSISTENCY, "").strip()
 
 
 DUTY_INSTRUCTION = (
@@ -146,7 +146,7 @@ LIMITS_INSTRUCTION = (
 EXPLICIT_TARGET_INSTRUCTION = (
     "Las frases de búsqueda son alternativas independientes y sin prioridad por orden. "
     "Evalúa alignment contra la alternativa que mejor encaja, no contra el rango del último empleo. "
-    "Si se pide expresamente ese cargo y sus funciones coinciden, alignment es 1 (cumple), "
+    "Si se pide expresamente ese cargo y sus funciones coinciden, alignment es 0.5 (cumple), "
     "level_gap.target y level_gap.duty van vacíos y no hay brecha de sobrecalificación. "
     "Ejemplo: una coordinadora que también busca ser asesora sí acepta vender bajo supervisión. "
     "Cuenta toda experiencia pertinente previa. Mantén en sus criterios las carencias reales de "
@@ -174,20 +174,21 @@ DEFAULT_ORGANIZATION_PROMPT = (
 )
 
 RUBRIC_PROMPT = """
-Evalúa usando exclusivamente esta rúbrica común, versión 3, en escala de 0 a 5. No otorgues puntos por ubicación ni modalidad. No devuelvas un puntaje total; la aplicación suma los criterios y aplica las deducciones.
-
-Criterios y máximos: skills 2,0; experience 1,0; alignment 1,0; education 0,5; profile_criteria 0,5. Evalúa la misma evidencia laboral de cada criterio proporcionalmente a esos máximos. En education y profile_criteria, si no hay requisito explícito, asigna el máximo con no_aplica.
-
-Para cada criterio devuelve score con precisión de 0,05 como máximo, status y evidence breve (hasta 240 caracteres). Estados: cumple, parcial, sin_evidencia, contradicho, no_aplica. Usa cumple solo para el máximo; parcial solo para puntajes intermedios; sin_evidencia y contradicho reciben 0; contradicho requiere evidencia. No uses no_aplica salvo para education o profile_criteria, que reciben su máximo.
-
-Enumera aparte critical_requirements solo para requisitos explícitos y obligatorios. Usa requirement, status (cumple, sin_evidencia o contradicho) y evidence. La aplicación resta 1,0 punto por cada requisito obligatorio contradicho. La falta de información no es contradicción y no genera deducción. No uses discapacidad, edad, sexo, género, origen, religión, situación familiar ni otros atributos personales para puntuar o deducir. Devuelve rubric_version=3.
+Rúbrica 4, de 0 a 5 estrellas. No calcules el total. El servidor aplica límites y deducciones.
+{criteria}
+functions contrasta tareas reales, no el título ni la empresa. skills exige herramientas pertinentes. experience valora trabajo comparable, no antigüedad general. responsibility compara autonomía, mando y nivel con metas pertinentes. Una práctica no equivale a un empleo sénior. alignment evalúa el objetivo, no la similitud léxica. Si se acepta el nivel, no penalices por trayectoria superior. Si las funciones son incompatibles usa functions=0 y contradicho, explica por qué. Si faltan usa sin_evidencia.
+Contrasta cada ausencia con todos los source_excerpt. Distingue mención de duración y dominio. No equipares pregrado y posgrado. No inventes requisitos ni experiencia. No atribuyas al puesto estadísticas, menús, reseñas ni otras ofertas.
+Puntos en múltiplos de 0,05. cumple exige el máximo, parcial es estrictamente intermedio, sin_evidencia y contradicho valen cero. Solo education y profile_criteria admiten no_aplica con el máximo si no hay requisito. evidence breve y concreta, máximo 240 caracteres. En critical_requirements enumera los mínimos explícitos obligatorios y cita la evidencia. La falta de información no es contradicción. No uses edad, sexo, origen, discapacidad, religión, situación familiar ni otros atributos personales. Devuelve rubric_version=4.
 """.strip()
 
 
 def rubric_prompt(version):
     if version != RUBRIC_VERSION:
         raise ValueError("No hay un prompt activo para una versión antigua de rúbrica.")
-    return RUBRIC_PROMPT
+    return RUBRIC_PROMPT.format(criteria="\n".join(
+        f"{key}: {value['label']} (máximo {value['max_score']})"
+        for key, value in RUBRIC_CRITERIA.items()
+    ))
 
 
 @transaction.atomic

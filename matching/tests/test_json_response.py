@@ -88,16 +88,16 @@ class ModelJSONResponseTests(SimpleTestCase):
     @patch("matching.client.requests.post")
     def test_valid_json_with_invalid_rubric_is_rejected_without_repair(self, post):
         response = Mock()
-        response.json.return_value = {"choices": [{"message": {"content": '{"rubric_version": 3}'}}]}
+        response.json.return_value = {"choices": [{"message": {"content": '{"rubric_version": 4}'}}]}
         post.return_value = response
 
         result = request_model_analysis(
             profile_evidence=[], search_phrases=[], locations=[], remote_ok=False,
-            vacancy={}, prompt="Evalúa", parameters={}, rubric_version=3,
+            vacancy={}, prompt="Evalúa", parameters={}, rubric_version=4,
         )
 
         with self.assertRaises(InvalidAnalysisError):
-            validate_analysis(result.content, rubric_version=3)
+            validate_analysis(result.content, rubric_version=4)
         post.assert_called_once()
 
     @override_settings(
@@ -110,7 +110,7 @@ class ModelJSONResponseTests(SimpleTestCase):
     def test_valid_fenced_score_json_for_current_rubric_uses_one_call(self, post):
         response = Mock()
         response.json.return_value = {
-            "choices": [{"message": {"content": '```json\n{"rubric_version": 3}\n```'}}]
+            "choices": [{"message": {"content": '```json\n{"rubric_version": 4}\n```'}}]
         }
         post.return_value = response
 
@@ -122,10 +122,10 @@ class ModelJSONResponseTests(SimpleTestCase):
             vacancy={"title": "Vacante sintética"},
             prompt="Evalúa datos sintéticos",
             parameters={},
-            rubric_version=3,
+            rubric_version=4,
         )
 
-        self.assertEqual(result.content, {"rubric_version": 3})
+        self.assertEqual(result.content, {"rubric_version": 4})
         post.assert_called_once()
 
     @patch("matching.client.requests.post")
@@ -151,7 +151,7 @@ class ModelJSONResponseTests(SimpleTestCase):
 
         request_model_analysis(
             profile_evidence=[], search_phrases=[], locations=[], remote_ok=False,
-            vacancy={}, prompt="Evalúa", parameters={}, rubric_version=3,
+            vacancy={}, prompt="Evalúa", parameters={}, rubric_version=4,
         )
         structured = post.call_args.kwargs["json"]["response_format"]
         self.assertEqual(structured["type"], "json_schema")

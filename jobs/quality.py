@@ -7,7 +7,7 @@ import re
 from bs4 import BeautifulSoup
 
 
-EXTRACTOR_VERSION = 4
+EXTRACTOR_VERSION = 5
 FIELD_LIMITS = {
     "title": 400, "company": 300, "location": 500, "description": 6000,
     "salary": 200, "contract_type": 200, "requirements": 2500,
@@ -59,6 +59,26 @@ _JOB_START = re.compile(
     r"\b(?:deberá|se encargará de|se requieren?|buscamos|experiencia mínima)\b|"
     r"\b(?:funciones|responsabilidades|tareas|requisitos|perfil del cargo|misión del cargo)\s*:", re.I,
 )
+
+
+_PORTAL = re.compile(
+    r"\b(?:gracias por ayudarnos a mejorar computrabajo|aptitudes asociadas a esta oferta|"
+    r"hay \d+ aptitudes que faltan en tu perfil|media salarial\s*/mes|"
+    r"evaluaciones de empleados|opiniones de empleados|otras ofertas de empleo|"
+    r"términos que coinciden entre tu perfil y la oferta de trabajo)\b", re.I,
+)
+
+
+def _without_portal(text):
+    # Resume at a real section, including headings on the same line.
+    kept = []
+    while marker := _PORTAL.search(text):
+        kept.append(text[:marker.start()])
+        section = _JOB_START.search(text, marker.end())
+        if not section:
+            return " ".join(kept).strip()
+        text = text[section.start():]
+    return " ".join([*kept, text]).strip()
 
 
 def _without_company(text):
@@ -161,8 +181,12 @@ def build_vacancy_facts(vacancy):
     if "<" in description["value"]:
         description["value"] = field_text("description", BeautifulSoup(description["value"], "html.parser").get_text("\n", strip=True))
     filtered = []
+    portal = []
     for key in labor_fields:
         original = fields[key]["value"]
+        original, before = _without_portal(original), original
+        if original != before:
+            portal.append(key)
         cleaned = _without_company(original)
         if original != cleaned:
             filtered.append(key)
@@ -189,6 +213,7 @@ def build_vacancy_facts(vacancy):
         "essential_content_sufficient": enough_job_content,
         "duty_sources": duty_sources(facts),
         "company_text_removed": filtered,
+        "portal_text_removed": portal,
         "essential_content_source": ("sections" if structured else description["source"] if use_description else None),
         "truncated_fields": truncated_fields,
         "conflicts": conflicts,

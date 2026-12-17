@@ -248,51 +248,56 @@ def discard_follow_up(profile, vacancy, *, now=None):
     if follow_up.status == VacancyFollowUp.Status.DISCARDED:
         return follow_up, False
 
+    follow_up.score_managed = False
     follow_up.previous_status = follow_up.status
     follow_up.status = VacancyFollowUp.Status.DISCARDED
     follow_up.state_changed_at = now
-    follow_up.save(update_fields=["previous_status", "status", "state_changed_at", "updated_at"])
+    follow_up.save(update_fields=["score_managed", "previous_status", "status", "state_changed_at", "updated_at"])
     return follow_up, True
 
 
 @transaction.atomic
-def apply_discovery_score_threshold(profile, vacancy, score, *, now=None):
-    """Evaluate the first completed score against the threshold captured at discovery."""
+def apply_discovery_score_threshold(profile, vacancy, score, *, now=None, analysis=None):
+    """Only implicit or provably score-managed decisions can move automatically."""
+    from profiles.models import Profile
+
     now = now or timezone.now()
+    profile = Profile.objects.select_for_update().get(pk=profile.pk)
+    if analysis is not None:
+        latest = VacancyAnalysis.objects.filter(
+            profile=profile, vacancy=vacancy, status=VacancyAnalysis.Status.COMPLETED,
+        ).order_by("-completed_at", "-created_at", "-pk").first()
+        if (not latest or latest.pk != analysis.pk or latest.is_provisional
+                or analysis.profile_revision.version != profile.revision_number):
+            return False
     discovery, _ = ProfileVacancyDiscovery.objects.select_for_update().get_or_create(
-        profile=profile,
-        vacancy=vacancy,
+        profile=profile, vacancy=vacancy,
         defaults={"auto_discard_threshold": profile.min_score or 0},
     )
+    threshold = discovery.auto_discard_threshold
     if discovery.auto_discard_evaluated_at:
+        if analysis is None:
+            return False
+        threshold = profile.min_score or 0
+    else:
+        discovery.auto_discard_evaluated_at = now
+        discovery.save(update_fields=["auto_discard_evaluated_at"])
+
+    follow = VacancyFollowUp.objects.select_for_update().filter(profile=profile, vacancy=vacancy).first()
+    if follow and (follow.archived_at or not follow.score_managed or
+                   follow.status not in (VacancyFollowUp.Status.PENDING, VacancyFollowUp.Status.DISCARDED)):
         return False
-
-    discarded = False
-    if discovery.auto_discard_threshold > 0 and score < discovery.auto_discard_threshold:
-        follow_up = (
-            VacancyFollowUp.objects.select_for_update()
-            .filter(profile=profile, vacancy=vacancy)
-            .first()
-        )
-        if follow_up is None:
-            VacancyFollowUp.objects.create(
-                profile=profile,
-                vacancy=vacancy,
-                status=VacancyFollowUp.Status.DISCARDED,
-                previous_status=VacancyFollowUp.Status.PENDING,
-                state_changed_at=now,
-            )
-            discarded = True
-        elif (
-            follow_up.status == VacancyFollowUp.Status.PENDING
-            and follow_up.archived_at is None
-        ):
-            follow_up.previous_status = VacancyFollowUp.Status.PENDING
-            follow_up.status = VacancyFollowUp.Status.DISCARDED
-            follow_up.state_changed_at = now
-            follow_up.save(update_fields=["previous_status", "status", "state_changed_at", "updated_at"])
-            discarded = True
-
-    discovery.auto_discard_evaluated_at = now
-    discovery.save(update_fields=["auto_discard_evaluated_at"])
-    return discarded
+    below = score < threshold
+    target = VacancyFollowUp.Status.DISCARDED if below else VacancyFollowUp.Status.PENDING
+    if not follow:
+        if below:
+            VacancyFollowUp.objects.create(profile=profile, vacancy=vacancy, status=target,
+                                           score_managed=True, state_changed_at=now)
+        return below
+    if follow.status != target:
+        follow.previous_status = VacancyFollowUp.Status.PENDING
+        follow.status = target
+        follow.state_changed_at = now
+        follow.save(update_fields=["score_managed", "previous_status", "status", "state_changed_at", "updated_at"])
+        return below
+    return False

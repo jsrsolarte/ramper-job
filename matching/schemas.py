@@ -337,6 +337,24 @@ def _score_limit(requirements, uncertain, individual, mismatch, incomplete, mate
     return None
 
 
+def _low_score_review(scores, deductions, incomplete):
+    missing = [k for k, v in scores.items() if v["status"] == "sin_evidencia"]
+    conflicts = [k for k, v in scores.items() if v["status"] == "contradicho"]
+    if deductions or conflicts:
+        code = "conflict"
+        reason = "Hay incompatibilidades señaladas. Verifica las citas del desglose."
+    elif incomplete or "functions" in missing:
+        code = "missing_duties"
+        reason = "Faltan tareas verificables para comparar. Revisa la ficha completa antes de descartar."
+    elif missing:
+        code = "missing_evidence"
+        reason = "Falta evidencia en algunos criterios. Comprueba si el CV acredita experiencia transferible."
+    else:
+        code = "partial"
+        reason = "Revisa el ajuste parcial de cada criterio."
+    return dict(code=code, reason=reason, missing=missing, conflicts=conflicts, incomplete=incomplete)
+
+
 def validate_analysis(payload: dict, *, rubric_version: int = RUBRIC_VERSION, prompt_version=PROMPT_VERSION,
                       critical_deduction=None, search_phrases=(), vacancy_facts=None, profile_evidence=None) -> dict:
     if rubric_version not in (3, RUBRIC_VERSION):
@@ -452,7 +470,11 @@ def validate_analysis(payload: dict, *, rubric_version: int = RUBRIC_VERSION, pr
                        "code": code, "explanation": explanation}
         raw_score = maximum
     total = rounded_star_score(raw_score)
+    review = None
+    if rubric_version == 4 and prompt_version >= 21 and total <= Decimal("0.5"):
+        review = _low_score_review(score_breakdown, deductions, incomplete)
     return {
+        "low_score_review": review,
         "score": total,
         "raw_score": raw_score,
         "confidence": confidence,
@@ -591,6 +613,7 @@ def save_validated_analysis(analysis, payload: dict, *, quality_context=None, va
     }
     analysis.score_breakdown = {
         **score_breakdown,
+        **({"low_score_review": result["low_score_review"]} if result["low_score_review"] else {}),
         "confidence": result["confidence"],
         **({"level_limit": result["level_limit"]} if result["level_limit"] else {}),
         **({"score_limit": result["score_limit"]} if result["score_limit"] else {}),

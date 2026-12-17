@@ -268,15 +268,26 @@ class ComputrabajoConnector:
                 continue
             values = []
             parent = heading.parent if heading.name in {"strong", "b"} else heading
-            if parent.name in {"p", "h2", "h3", "h4"}:
+            if parent.name in {"p", "h2", "h3", "h4"} and parent.get_text(strip=True) == heading.get_text(strip=True):
                 heading = parent
             for sibling in heading.next_siblings:
                 if not sibling.name:
                     continue
+                if sibling.name in {"aside", "footer", "section", "article", "nav", "strong", "b"}:
+                    break
+                if sibling.name == "div":
+                    if sibling.select_one("h2, h3, h4, article, aside, nav"):
+                        break
+                    values.extend(item.get_text(" ", strip=True) for item in sibling.select("p, li") if not item.find_parent("li"))
+                    continue
                 if sibling.name in {"ul", "ol"}:
                     values.extend(li.get_text(" ", strip=True) for li in sibling.find_all("li", recursive=False))
                     continue
-                if sibling.name == "p" and sibling.find(["strong", "b"]) and sibling.get_text(strip=True).endswith(":"):
+                if sibling.name == "p" and (
+                    sibling.get_text(strip=True).casefold().rstrip(":") in {
+                        "funciones", "principales funciones", "responsabilidades", "requisitos", "requerimientos", "beneficios"
+                    } or (sibling.find(["strong", "b"]) and sibling.get_text(strip=True).endswith(":"))
+                ):
                     break
                 if sibling.name in {"h2", "h3", "h4"}:
                     break

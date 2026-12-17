@@ -300,7 +300,13 @@ def _analysis_json_schema(rubric_version):
                 "score": {
                     "type": "number", "minimum": 0,
                     "maximum": criterion["max_score"], "multipleOf": precision,
-                    "enum": [i / 20 for i in range(int(criterion["max_score"] * 20) + 1)],
+                    # Numeric enums cause HTTP 400 on strict structured routes.
+                    # The server independently verifies the range, step and status.
+                    "description": (
+                        f"cumple{' y no_aplica' if 'no_aplica' in statuses else ''}: {criterion['max_score']}. "
+                        "sin_evidencia y contradicho: 0. parcial: "
+                        + ", ".join(f"{i / 20:.2f}" for i in range(1, int(criterion["max_score"] * 20)))
+                    ),
                 },
                 "status": {"type": "string", "enum": statuses},
                 "evidence": {"type": "string", "maxLength": 240},

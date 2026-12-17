@@ -45,6 +45,13 @@ class RecoveryTests(SimpleTestCase):
         self.assertEqual(result["responsibilities"], ["Gestionar entregas"])
         self.assertEqual(result["requirements"], ["SAP"])
 
+    def test_nested_list_stops_at_plain_heading(self):
+        result = ComputrabajoConnector().parse_detail(
+            '<main><p>Funciones</p><div><ul><li>Gestionar entregas</li></ul></div>'
+            '<p>Requisitos</p><p>SAP</p><aside><p>Publicidad</p></aside></main>')
+        self.assertEqual(result["responsibilities"], ["Gestionar entregas"])
+        self.assertEqual(result["requirements"], ["SAP"])
+
     def test_review_preserves_points_and_distinguishes_unknown(self):
         for status, code in [("sin_evidencia", "missing_duties"), ("contradicho", "conflict")]:
             data = perfect()
@@ -71,7 +78,10 @@ class RecoveryTests(SimpleTestCase):
         props = _analysis_json_schema(4)["schema"]["properties"]["score_breakdown"]["properties"]
         for item in props.values():
             score = item["properties"]["score"]
-            self.assertEqual(score["enum"], [n / 20 for n in range(int(score["maximum"] * 20) + 1)])
+            self.assertNotIn("enum", score)
+            self.assertEqual(score["multipleOf"], .05)
+            allowed = score["description"].split("parcial: ")[1].split(", ")
+            self.assertEqual(allowed, [f"{n / 20:.2f}" for n in range(1, int(score["maximum"] * 20))])
         data = perfect()
         data["score_breakdown"]["education"].update(score=.125, status="parcial")
         with self.assertRaises(InvalidAnalysisError):

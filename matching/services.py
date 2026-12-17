@@ -238,6 +238,12 @@ def get_active_matching_config():
             CONSISTENCY_INSTRUCTION,
             CONFLICT_QUOTE_INSTRUCTION,
             VERIFICATION_INSTRUCTION,
+            "Si quality.duty_sources enumera campos, busca allí una tarea literal. Distingue tarea ausente "
+            "de tarea publicada sin experiencia comparable. Justifica functions con la tarea y la evidencia "
+            "transferible o la brecha concreta. En ofertas individuales para metas de mando, contrasta "
+            "responsibility con las decisiones exigidas por la oferta. La experiencia dirigiendo equipos "
+            "no demuestra que la vacante tenga personal a cargo. Si no consta, indica la duda en gaps. "
+            "Respeta las alternativas de nivel elegidas por la persona.",
             "Antes de responder comprueba cada par status y score. Para máximos 0.25 y 0.75, "
             "0.125 y 0.375 son inválidos. Si no hay preferencias aplicables, profile_criteria "
             "es no_aplica con 0.25 y justificación. Contrasta las tareas transferibles una por "

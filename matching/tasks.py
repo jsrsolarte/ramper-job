@@ -51,7 +51,9 @@ def create_analysis(
         vacancy=vacancy,
         status=VacancyAnalysis.Status.COMPLETED,
     ).order_by("-completed_at", "-created_at", "-pk").first()
-    if completed:
+    # Only reopen a provisional when new, usable evidence arrived.
+    if completed and not (force and completed.is_provisional
+                          and _vacancy_facts(vacancy)["quality"]["essential_content_sufficient"]):
         return completed if include_existing else None
     if not profile.cv_file or profile.revision_number == 0:
         return None

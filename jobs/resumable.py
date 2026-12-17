@@ -59,7 +59,11 @@ def _listing_to_json(listing):
         "location": listing.location,
         "description": listing.description,
         "original_url": listing.original_url,
-        "raw_data": listing.raw_data or {},
+        "raw_data": {
+            **(listing.raw_data or {}),
+            **({"listing_description": listing.description}
+               if listing.description and not (listing.raw_data or {}).get("details_fetch") else {}),
+        },
         "salary": listing.salary,
         "contract_type": listing.contract_type,
     }

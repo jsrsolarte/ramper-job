@@ -20,7 +20,7 @@ from dashboard.services import (
 )
 from dashboard.time_format import publication_age, relative_age
 from jobs.models import JobSourceStatus
-from matching.models import AICallAttempt, RUBRIC_CRITERIA, VacancyAnalysis
+from matching.models import AICallAttempt, HISTORICAL_RUBRIC_CRITERIA_V3, RUBRIC_CRITERIA, VacancyAnalysis
 from operations.scheduling import next_periodic_refresh_schedule
 from profiles.models import Profile
 from profiles.locations import vacancy_location_eligibility
@@ -214,9 +214,9 @@ def home(request):
                 "no_aplica": "No aplica",
             }
             breakdown = analysis.score_breakdown or {}
-            is_current_rubric = analysis.matching_config.rubric_version == 3
-            rubric_criteria = RUBRIC_CRITERIA
-            scale = 1 if is_current_rubric else 2
+            version = analysis.matching_config.rubric_version
+            rubric_criteria = RUBRIC_CRITERIA if version == 4 else HISTORICAL_RUBRIC_CRITERIA_V3
+            scale = 1 if version >= 3 else 2
             analysis.rubric_details = [
                 {
                     "label": definition["label"],
@@ -457,7 +457,8 @@ def update_follow_up(request, vacancy_id):
             target_status = VacancyFollowUp.Status.PENDING
         follow_up.status = target_status
         follow_up.state_changed_at = timezone.now()
-        follow_up.save(update_fields=["status", "state_changed_at", "updated_at"])
+        follow_up.score_managed = False
+        follow_up.save(update_fields=["score_managed", "status", "state_changed_at", "updated_at"])
         if target_status == VacancyFollowUp.Status.PENDING:
             from dashboard.services import register_recommendation_event
 
@@ -489,7 +490,8 @@ def update_follow_up(request, vacancy_id):
         elif target_status != current_status:
             follow_up.status = target_status
             follow_up.state_changed_at = timezone.now()
-            follow_up.save(update_fields=["status", "state_changed_at", "updated_at"])
+            follow_up.score_managed = False
+            follow_up.save(update_fields=["score_managed", "status", "state_changed_at", "updated_at"])
     messages.success(request, "Se actualizó el seguimiento de la vacante.")
     return redirect(f"/?state={target_status}")
 

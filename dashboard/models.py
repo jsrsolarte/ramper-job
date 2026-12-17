@@ -23,6 +23,7 @@ class VacancyFollowUp(models.Model):
     profile = models.ForeignKey(Profile, on_delete=models.CASCADE, related_name="vacancy_follow_ups")
     vacancy = models.ForeignKey(Vacancy, on_delete=models.CASCADE, related_name="profile_follow_ups")
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.PENDING)
+    score_managed = models.BooleanField(default=False, db_default=False)
     previous_status = models.CharField(max_length=16, choices=Status.choices, default=Status.PENDING)
     state_changed_at = models.DateTimeField(default=timezone.now)
     archived_at = models.DateTimeField(null=True, blank=True)

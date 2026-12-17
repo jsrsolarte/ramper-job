@@ -5,8 +5,8 @@ from django.utils import timezone
 from jobs.models import Vacancy
 from profiles.models import Profile, ProfileRevision
 
-RUBRIC_VERSION = 3
-PROMPT_VERSION = 19
+RUBRIC_VERSION = 4
+PROMPT_VERSION = 20
 CRITICAL_REQUIREMENT_DEDUCTION = "1.0"
 # Read-only presentation metadata for historical analyses.
 HISTORICAL_RUBRIC_CRITERIA_V2 = {
@@ -31,9 +31,18 @@ HISTORICAL_RUBRIC_CRITERIA_V2 = {
         "max_score": 1,
     },
 }
-RUBRIC_CRITERIA = {
+HISTORICAL_RUBRIC_CRITERIA_V3 = {
     key: {**definition, "max_score": definition["max_score"] / 2}
     for key, definition in HISTORICAL_RUBRIC_CRITERIA_V2.items()
+}
+RUBRIC_CRITERIA = {
+    "functions": {"label": "Afinidad con las funciones del cargo", "max_score": 1.25},
+    "skills": {"label": "Habilidades técnicas y profesionales", "max_score": 1},
+    "experience": {"label": "Experiencia directamente relacionada", "max_score": 1},
+    "responsibility": {"label": "Nivel jerárquico y responsabilidad", "max_score": 0.75},
+    "alignment": {"label": "Objetivos profesionales", "max_score": 0.5},
+    "education": {"label": "Formación y certificaciones", "max_score": 0.25},
+    "profile_criteria": {"label": "Preferencias personales", "max_score": 0.25},
 }
 RUBRIC_STATUSES = ("cumple", "parcial", "sin_evidencia", "contradicho", "no_aplica")
 
@@ -43,7 +52,7 @@ def default_matching_parameters():
         "temperature": 0.1,
         "rubric": {
             "version": RUBRIC_VERSION,
-                "critical_requirement_deduction": CRITICAL_REQUIREMENT_DEDUCTION,
+            "critical_requirement_deduction": CRITICAL_REQUIREMENT_DEDUCTION,
             "criteria": {
                 key: {"max_score": definition["max_score"], "description": definition["label"]}
                 for key, definition in RUBRIC_CRITERIA.items()

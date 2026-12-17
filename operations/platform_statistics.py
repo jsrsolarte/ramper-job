@@ -39,6 +39,7 @@ FORMAT_FAILURE_LABELS = {
     "analysis.rubric.gaps.not_string_list": "Brechas: formato de lista",
 }
 RUBRIC_CRITERION_LABELS = {
+    "functions": "funciones", "responsibility": "responsabilidad",
     "skills": "habilidades", "experience": "experiencia", "alignment": "alineación",
     "education": "educación", "profile_criteria": "criterios del perfil",
 }

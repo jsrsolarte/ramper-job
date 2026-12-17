@@ -37,35 +37,31 @@ class GeneratedStarScoreTests(TestCase):
         from matching.schemas import save_validated_analysis
 
         config = self.analysis.matching_config
-        config.rubric_version = 3
+        config.rubric_version = 4
         config.parameters = {'rubric': {'critical_requirement_deduction': '1.0'}}
         config.save(update_fields=['rubric_version', 'parameters'])
-        payload = {'rubric_version': 3, 'critical_requirements': [], 'reasons': [], 'gaps': [],
-                   'score_breakdown': {
-                       'skills': {'score': 1.25, 'status': 'parcial', 'evidence': 'Parcial'},
-                       'experience': {'score': 1, 'status': 'cumple', 'evidence': 'Experiencia'},
-                       'alignment': {'score': 1, 'status': 'cumple', 'evidence': 'Cargo'},
-                       'education': {'score': 0.5, 'status': 'cumple', 'evidence': 'Estudios'},
-                       'profile_criteria': {'score': 0.5, 'status': 'no_aplica', 'evidence': 'No aplica'},
-                   }}
+        from matching.tests.test_calibration import perfect
+        payload = perfect()
+        payload["score_breakdown"]["skills"].update(score=0.25, status="parcial")
         save_validated_analysis(self.analysis, payload)
         self.analysis.refresh_from_db()
         self.assertEqual(self.analysis.score, Decimal('4.25'))
         self.assertEqual(self.analysis.score_stars, Decimal('4.5'))
-        self.assertEqual(self.analysis.score_breakdown['skills']['score'], 1.25)
+        self.assertEqual(self.analysis.score_breakdown['skills']['score'], 0.25)
 
     def test_threshold_matches_display_at_rounding_boundary(self):
         from dashboard.models import VacancyFollowUp
         from matching.models import ProfileVacancyDiscovery
         from matching.schemas import save_validated_analysis
-        from matching.tests.test_star_rubric_schema import StarRubricSchemaTests
+        from matching.tests.test_calibration import perfect
 
         analysis = self.analysis
-        analysis.matching_config.rubric_version = 3
+        analysis.matching_config.rubric_version = 4
         ProfileVacancyDiscovery.objects.create(
             profile=analysis.profile, vacancy=analysis.vacancy, auto_discard_threshold=3,
         )
-        data = StarRubricSchemaTests().payload()
+        data = perfect()
+        data["score_breakdown"]["functions"].update(score=0.25, status="parcial")
         data["score_breakdown"]["skills"].update(score=0.45, status="parcial")
         data["score_breakdown"]["experience"].update(score=0.5, status="parcial")
         save_validated_analysis(analysis, data)

@@ -27,7 +27,7 @@ class VerifiedMatchingTests(SimpleTestCase):
     def evaluate(self, vacancy, goals):
         data = fixtures.StarRubricSchemaTests().payload()
         data["level_gap"] = {"target": "", "duty": ""}
-        return validate_analysis(data, vacancy_facts=vacancy, search_phrases=goals)
+        return validate_analysis(data, rubric_version=3, vacancy_facts=vacancy, search_phrases=goals)
 
     def test_introduction_never_proves_authority(self):
         for field in ["description", "requirements", "responsibilities"]:
@@ -57,7 +57,7 @@ class VerifiedMatchingTests(SimpleTestCase):
         data = fixtures.StarRubricSchemaTests().payload()
         data.update(level_gap={"target": "", "duty": ""}, critical_requirements=[
             dict(requirement=req, status="contradicho", evidence=reason)])
-        return validate_analysis(data, prompt_version=version, vacancy_facts={"requirements": listing},
+        return validate_analysis(data, rubric_version=3, prompt_version=version, vacancy_facts={"requirements": listing},
                                  profile_evidence=[dict(id="f1", source_excerpt=quote)])
 
     def test_verified_pairs_restore_actual_quotes(self):

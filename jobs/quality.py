@@ -7,7 +7,7 @@ import re
 from bs4 import BeautifulSoup
 
 
-EXTRACTOR_VERSION = 5
+EXTRACTOR_VERSION = 6
 FIELD_LIMITS = {
     "title": 400, "company": 300, "location": 500, "description": 6000,
     "salary": 200, "contract_type": 200, "requirements": 2500,
@@ -100,8 +100,29 @@ def _without_company(text):
     return " ".join(kept).strip()
 
 
+_NOMINAL = re.compile(
+    r"\b(?:coordinación|gestión|supervisión|control|seguimiento|planificación|asignación|"
+    r"aprobación|análisis|manejo|desarrollo|preparación|recepción|despacho|distribución)"
+    r"\s+(?:de|del|a)\s+\w+", re.I,
+)
+
+
+def _nominal_duties(text, field):
+    # Nominal phrases only count in an explicitly assigned section.
+    for clause in re.split(r"[.;!?\n]", text):
+        assignment = _ASSIGNMENT.search(clause)
+        if not assignment and field != "responsibilities":
+            continue
+        if _NOT_DUTY.search(clause):
+            continue
+        body = clause[assignment.end():] if assignment else clause
+        if len(set(x.group().casefold() for x in _NOMINAL.finditer(body))) >= 2:
+            yield body.strip()
+
+
 def duty_clauses(facts, field):
     """Retain literal task clauses. Never infer an assignment from a credential."""
+    yield from _nominal_duties(facts.get(field) or "", field)
     for clause in re.split(r"[.;!?\n•]", facts.get(field) or ""):
         if re.search(r"\b(?:no|nunca)\s+(?:deberá|se encargará)", clause, re.I):
             continue
@@ -121,7 +142,7 @@ def _labor_description(text):
     if len(text) < 80 or len(set(text.lower().split())) < 10:
         return False
     tasks = {match.group().casefold() for match in _TASK.finditer(text)}
-    return bool(_REQUIREMENT.search(text) or len(tasks) >= 2 or (tasks and _SECTION.search(text)))
+    return bool(any(_nominal_duties(text, "description")) or _REQUIREMENT.search(text) or len(tasks) >= 2 or (tasks and _SECTION.search(text)))
 
 
 def build_vacancy_facts(vacancy):
@@ -202,6 +223,22 @@ def build_vacancy_facts(vacancy):
     requirements = facts.get("requirements", "")
     structured = len(duties) + len(requirements) >= 80
     use_description = not structured and _labor_description(facts.get("description", ""))
+    recovered = False
+    if not structured and not use_description:
+        # Only use a summary belonging to this listing. Never supplement a
+        # usable detail or import requirements from a neighbouring card.
+        for source, value in (("listing_description", raw.get("listing_description")),
+                              ("vacancy.description", vacancy.description)):
+            summary = field_text("description", value)
+            if "<" in summary:
+                summary = BeautifulSoup(summary, "html.parser").get_text(" ", strip=True)
+            summary = _clean(_without_company(_without_portal(summary)), FIELD_LIMITS["description"])
+            if (summary != description["value"] and _labor_description(summary)
+                    and any(duty_clauses({"description": summary}, "description"))):
+                description.update(value=summary, source=source, quality="summary")
+                facts["description"] = summary
+                use_description = recovered = True
+                break
     enough_job_content = structured or use_description
     conflicts = [key for key in ("listing_salary", "listing_location", "listing_company") if details.get(key)]
     truncated_fields = [
@@ -211,7 +248,7 @@ def build_vacancy_facts(vacancy):
     ]
     quality = {
         "extractor_version": EXTRACTOR_VERSION,
-        "detail_status": "confirmed" if detail_confirmed else "summary_only",
+        "detail_status": "confirmed" if detail_confirmed and not recovered else "summary_only",
         "essential_content_sufficient": enough_job_content,
         "duty_sources": duty_sources(facts),
         "company_text_removed": filtered,

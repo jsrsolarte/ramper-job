@@ -221,6 +221,8 @@ class ComputrabajoConnector:
         soup = BeautifulSoup(html or "", "html.parser")
         title_node = soup.select_one("h1")
         description_node = soup.select_one("[data-testid='offer-description'], .fs16.t_word_wrap")
+        if not description_node or not description_node.get_text(strip=True):
+            description_node = soup.select_one('main [itemprop="description"]')
         text = soup.get_text("\n", strip=True)
         summary = "\n".join(soup.select_one("main").stripped_strings) if soup.select_one("main") else text
         salary = self._summary_value(summary, r"\$\s?[^\n]+")
@@ -261,11 +263,21 @@ class ComputrabajoConnector:
     @staticmethod
     def _section_text(soup, headings):
         wanted = {" ".join(item.casefold().split()) for item in headings}
-        for heading in soup.select("h2, h3, h4, p"):
+        for heading in soup.select("h2, h3, h4, p, strong, b"):
             if " ".join(heading.get_text(" ", strip=True).casefold().split()).rstrip(":") not in wanted:
                 continue
             values = []
-            for sibling in heading.find_all_next():
+            parent = heading.parent if heading.name in {"strong", "b"} else heading
+            if parent.name in {"p", "h2", "h3", "h4"}:
+                heading = parent
+            for sibling in heading.next_siblings:
+                if not sibling.name:
+                    continue
+                if sibling.name in {"ul", "ol"}:
+                    values.extend(li.get_text(" ", strip=True) for li in sibling.find_all("li", recursive=False))
+                    continue
+                if sibling.name == "p" and sibling.find(["strong", "b"]) and sibling.get_text(strip=True).endswith(":"):
+                    break
                 if sibling.name in {"h2", "h3", "h4"}:
                     break
                 if sibling.name in {"p", "li"}:

@@ -6,7 +6,7 @@ from matching.schemas import validate_analysis, InvalidAnalysisError
 
 
 def perfect():
-    return dict(rubric_version=4, critical_requirements=[], reasons=[], gaps=[],
+    return dict(rubric_version=4, level_gap={"target": "", "duty": ""}, critical_requirements=[], reasons=[], gaps=[],
                 score_breakdown={k: dict(score=v["max_score"], status="cumple", evidence="Cita")
                                  for k, v in RUBRIC_CRITERIA.items()})
 

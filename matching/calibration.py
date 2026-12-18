@@ -98,3 +98,53 @@ def calibrate(scores, requirements, gaps, vacancy, facts, goals, accepted, incom
     else:
         confidence = ("alta", "Hay detalle de la oferta y evidencia para contrastar sus criterios.")
     return min(limits, key=lambda item: item[0], default=None), dict(zip(("level", "reason"), confidence))
+
+
+_INDIVIDUAL_SCOPE = re.compile(
+    r"\b(?:sin (?:personal|equipo|personas) a cargo|sin (?:mando|autonomía|capacidad de decisión)|"
+    r"(?:rol|cargo|trabajo|ejecución) (?:estrictamente |exclusivamente )?individual|"
+    r"no (?:tendrá|tiene) (?:equipo|personal|personas) a cargo)\b", re.I,
+)
+_QUALIFIER = re.compile(
+    r"\b(?:experiencia|haber|deseable|preferible|requisito|posibilidad|anterior|opcional|"
+    r"no es|no será|no se trata de|no requiere|no es necesario)\b", re.I,
+)
+
+
+def individual_scope(vacancy):
+    """Require affirmative scope and concrete work in the same untruncated field."""
+    from jobs.quality import duty_clauses
+
+    quality = vacancy.get("quality") or {}
+    if quality.get("essential_content_sufficient") is False:
+        return None
+    for key in ("responsibilities", "description"):
+        if key in quality.get("truncated_fields", []):
+            continue
+        text = vacancy.get(key) or ""
+        for m in _INDIVIDUAL_SCOPE.finditer(text):
+            prefix = re.split(r"[.;!?\n]", text[:m.start()])[-1]
+            if _QUALIFIER.search(prefix):
+                continue
+            # Remove only the role marker so 'no tendrá personal' does not
+            # invalidate an affirmative assignment in the same sentence.
+            nearby = text[max(0, m.start()-175):m.start()] + " " + text[m.end():m.end()+175]
+            if any(duty_clauses({key: nearby}, key)):
+                return m.group()
+    return None
+
+
+def transfer_signals(vacancy, evidence):
+    """A review hint, never a score or a claim of skill proficiency."""
+    from jobs.quality import duty_clauses
+
+    terms = set()
+    for fact in evidence:
+        if fact.get("category") in {"skill", "experience", "achievement"}:
+            quote = fact.get("source_excerpt") or ""
+            for clause in re.split(r"[;!\n]|\.\s", quote):
+                if not re.search(r"\b(?:no|sin|nunca|desconozco)\b", clause, re.I):
+                    terms.update(t.casefold() for t in _TECH.findall(clause))
+    duties = (clause for key in ("responsibilities", "description", "requirements")
+              for clause in duty_clauses(vacancy, key))
+    return sorted(terms.intersection(t.casefold() for clause in duties for t in _TECH.findall(clause)))[:5]

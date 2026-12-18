@@ -114,11 +114,28 @@ CONSISTENCY_INSTRUCTION = (
 )
 
 
+_PREVIOUS_DUTY_REVIEW = (
+    "Si quality.duty_sources enumera campos, busca allí una tarea literal. Distingue tarea ausente "
+    "de tarea publicada sin experiencia comparable. Justifica functions con la tarea y la evidencia "
+    "transferible o la brecha concreta. En ofertas individuales para metas de mando, contrasta "
+    "responsibility con las decisiones exigidas por la oferta. La experiencia dirigiendo equipos "
+    "no demuestra que la vacante tenga personal a cargo. Si no consta, indica la duda en gaps. "
+    "Respeta las alternativas de nivel elegidas por la persona."
+)
+TRANSFER_INSTRUCTION = (
+    "Busca en quality.duty_sources una tarea literal. Compárala con source_excerpt aunque cambie el sector. "
+    "Si coincide una actividad demostrada, justifica crédito parcial en functions. Una herramienta común "
+    "no prueba la actividad ni la especialidad. Distingue falta de tareas de falta de experiencia comparable. "
+    "Para metas de mando compara decisiones reales del cargo, no rango del CV. Cita el trabajo individual "
+    "explícito. Si falta información sobre autoridad, indícalo en gaps. Respeta niveles aceptados."
+)
+
+
 def _base_analysis_prompt(config):
     if not config:
         return DEFAULT_ANALYSIS_PROMPT
     # Replace only generated instructions from the two staging candidates.
-    return config.analysis_prompt.replace(_OLD_SUMMARY, COMPACT_SCORE_SUMMARY_INSTRUCTION).replace("alignment es 1 (cumple)", "alignment es 0.5 (cumple)").replace(_OLD_CONFLICT_QUOTE, "").replace(_OLD_CONSISTENCY, "").strip()
+    return config.analysis_prompt.replace(_PREVIOUS_DUTY_REVIEW, TRANSFER_INSTRUCTION).replace(_OLD_SUMMARY, COMPACT_SCORE_SUMMARY_INSTRUCTION).replace("alignment es 1 (cumple)", "alignment es 0.5 (cumple)").replace(_OLD_CONFLICT_QUOTE, "").replace(_OLD_CONSISTENCY, "").strip()
 
 
 DUTY_INSTRUCTION = (
@@ -238,12 +255,7 @@ def get_active_matching_config():
             CONSISTENCY_INSTRUCTION,
             CONFLICT_QUOTE_INSTRUCTION,
             VERIFICATION_INSTRUCTION,
-            "Si quality.duty_sources enumera campos, busca allí una tarea literal. Distingue tarea ausente "
-            "de tarea publicada sin experiencia comparable. Justifica functions con la tarea y la evidencia "
-            "transferible o la brecha concreta. En ofertas individuales para metas de mando, contrasta "
-            "responsibility con las decisiones exigidas por la oferta. La experiencia dirigiendo equipos "
-            "no demuestra que la vacante tenga personal a cargo. Si no consta, indica la duda en gaps. "
-            "Respeta las alternativas de nivel elegidas por la persona.",
+            TRANSFER_INSTRUCTION,
             "Antes de responder comprueba cada par status y score. Para máximos 0.25 y 0.75, "
             "0.125 y 0.375 son inválidos. Si no hay preferencias aplicables, profile_criteria "
             "es no_aplica con 0.25 y justificación. Contrasta las tareas transferibles una por "

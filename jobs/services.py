@@ -114,8 +114,9 @@ def save_listing(listing: JobListing, *, details_confirmed=False) -> tuple[Vacan
                 **existing_details,
                 **{key: value for key, value in incoming_details.items() if value not in (None, "", [])},
             }
-        if incoming_details.get("description") and not incoming_details.get("description_source"):
-            raw_data["details"].pop("description_source", None)
+        for field in ("description", "responsibilities", "requirements"):
+            if incoming_details.get(field) and not incoming_details.get(field + "_source"):
+                raw_data["details"].pop(field + "_source", None)
         alternate_urls = list(raw_data.get("alternate_urls", []))
         if canonical_url != vacancy.original_url and canonical_url not in alternate_urls:
             alternate_urls.append(canonical_url)

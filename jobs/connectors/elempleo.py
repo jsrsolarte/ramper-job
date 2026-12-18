@@ -209,20 +209,9 @@ class ElempleoConnector:
     def parse_detail(self, html: str, base_url: str | None = None) -> dict:
         """Extract the public fields shown on a single Elempleo vacancy page."""
         soup = BeautifulSoup(html, "html.parser")
-        structured = {}
-        for script in soup.select('script[type="application/ld+json"]'):
-            try:
-                data = json.loads(script.string or script.get_text())
-            except (json.JSONDecodeError, TypeError):
-                continue
-            for item in self._walk_json_ld(data):
-                if "jobposting" in str(item.get("@type", "")).lower():
-                    structured = item
-                    break
-            if structured:
-                break
+        structured = self._posting_for_detail(soup, base_url)
 
-        for element in soup.select("script, style, noscript, nav, header, footer"):
+        for element in soup.select("script, style, noscript, nav, header, footer, aside, .related-offers, .similar-offers"):
             element.decompose()
         visible_text = soup.get_text("\n", strip=True)
         labels = self._labeled_values(visible_text)
@@ -243,17 +232,22 @@ class ElempleoConnector:
             modality = self._find_modality(place)
         city, address = self._split_place(place)
 
-        description_container = soup.select_one(".description-block")
-        if description_container:
-            for heading in description_container.select("h1, h2, h3, h4, h5, h6"):
-                heading.decompose()
-            description = description_container.get_text("\n", strip=True)
-        else:
-            description_html = structured.get("description")
-            if description_html:
-                description = BeautifulSoup(str(description_html), "html.parser").get_text("\n", strip=True)
-            else:
-                description = ""
+        description, description_source = self._job_description(soup, structured)
+        sections = {}
+        for key, labels_wanted, schema_key in (
+            ("responsibilities", ("responsabilidades", "funciones", "principales funciones",
+                                  "funciones principales", "funciones del cargo", "tus responsabilidades"),
+             "responsibilities"),
+            ("requirements", ("requisitos", "habilidades", "habilidades blandas", "conocimientos",
+                              "conocimientos tecnicos", "deseables", "requisitos del cargo"), "qualifications"),
+        ):
+            values = self._section_values(labels, *labels_wanted)
+            if not values:
+                fallback = self._plain_section(structured.get(schema_key))
+                if fallback:
+                    sections[key + "_source"] = "JobPosting." + schema_key
+                    values = [fallback]
+            sections[key] = values
 
         salary_obj = structured.get("baseSalary") or {}
         if isinstance(salary_obj, dict):
@@ -316,16 +310,65 @@ class ElempleoConnector:
             "experience": visible_facts.get("experiencia minima") or self._first_label(labels, "experiencia", "experiencia requerida", "experiencia minima") or None,
             "area": visible_facts.get("area laboral") or self._first_label(labels, "area", "area de trabajo", "area laboral") or None,
             "schedule": self._clean_value(schedule),
-            "responsibilities": self._section_values(labels, "responsabilidades", "funciones"),
-            "requirements": self._section_values(
-                labels, "requisitos", "habilidades", "habilidades blandas", "conocimientos",
-                "conocimientos tecnicos", "deseables"
-            ),
+            **sections,
+            "description_source": description_source,
             "vacancy_count": visible_facts.get("numero de vacantes") or self._first_label(labels, "numero de vacantes", "vacantes") or None,
             "description": description or None,
             "employment_type": employment_type,
             "date_posted": structured.get("datePosted"),
         }
+
+    @classmethod
+    def _posting_for_detail(cls, soup, base_url):
+        posts = []
+        for script in soup.select('script[type="application/ld+json"]'):
+            try:
+                data = json.loads(script.string or script.get_text())
+                for item in cls._walk_json_ld(data):
+                    if not isinstance(item, dict):
+                        continue
+                    kinds = item.get("@type")
+                    if any(str(t).split("/")[-1].casefold() == "jobposting"
+                           for t in (kinds if isinstance(kinds, list) else [kinds])):
+                        posts.append(item)
+            except (ValueError, TypeError, RecursionError):
+                continue
+        heading = soup.select_one("h1")
+        title = cls._normalize_label(heading.get_text(" ", strip=True)) if heading else ""
+        expected = cls._external_id_from_url(base_url)
+        matches = []
+        for post in posts:
+            url = post.get("url")
+            actual = cls._external_id_from_url(url) if isinstance(url, str) else None
+            if actual and expected and actual != expected:
+                continue
+            name = cls._normalize_label(str(post.get("title") or ""))
+            if title and name and title != name and not (expected and expected == actual):
+                continue
+            if len(posts) == 1 or (title and title == name) or (expected and expected == actual):
+                matches.append(post)
+        return matches[0] if len(matches) == 1 else {}
+
+    @staticmethod
+    def _plain_section(value):
+        values = value if isinstance(value, list) else [value]
+        return "\n".join(BeautifulSoup(part, "html.parser").get_text(" ", strip=True)
+                         for part in values if isinstance(part, str) and part.strip()).strip()
+
+    @classmethod
+    def _job_description(cls, soup, structured):
+        from jobs.quality import labor_description
+
+        visible = []
+        for block in soup.select('.description-block, main [itemprop="description"]'):
+            if block.find_parent(["aside", "nav"]) or any(parent in visible for parent in block.parents):
+                continue
+            visible.append(block)
+        text = "\n".join(node.get_text("\n", strip=True) for node in visible).strip()
+        alternative = cls._plain_section(structured.get("description"))
+        if alternative and (not text or (not labor_description(text) and labor_description(alternative))):
+            return alternative, "JobPosting.description"
+        return text, None
 
     @classmethod
     def _visible_detail_facts(cls, soup):
@@ -363,7 +406,7 @@ class ElempleoConnector:
             **previous_details,
             **{
                 key: value for key, value in details.items()
-                if key != "description" and value not in (None, "", [])
+                if value not in (None, "", [])
             },
         }
         if listing.salary:
@@ -410,7 +453,8 @@ class ElempleoConnector:
                 else:
                     heading = ElempleoConnector._normalize_label(line)
                     if heading in {
-                        "responsabilidades", "funciones", "requisitos", "conocimientos tecnicos",
+                        "principales funciones", "funciones principales", "funciones del cargo", "tus responsabilidades",
+                        "requisitos del cargo", "beneficios", "otras ofertas", "responsabilidades", "funciones", "requisitos", "conocimientos tecnicos",
                         "conocimientos", "habilidades", "habilidades blandas", "deseables", "condiciones",
                     }:
                         normalized.append(("responsabilidades" if heading == "funciones" else heading, ""))
@@ -435,7 +479,8 @@ class ElempleoConnector:
     def _section_values(labels, *wanted):
         wanted = {ElempleoConnector._normalize_label(item) for item in wanted}
         section_headings = {
-            "responsabilidades", "funciones", "requisitos", "conocimientos tecnicos", "conocimientos",
+            "principales funciones", "funciones principales", "funciones del cargo", "tus responsabilidades",
+            "requisitos del cargo", "beneficios", "otras ofertas", "responsabilidades", "funciones", "requisitos", "conocimientos tecnicos", "conocimientos",
             "habilidades", "habilidades blandas", "deseables", "condiciones", "descripcion del cargo",
         }
         collecting = False

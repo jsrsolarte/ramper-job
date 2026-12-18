@@ -468,6 +468,16 @@ def validate_analysis(payload: dict, *, rubric_version: int = RUBRIC_VERSION, pr
     if individual and filtered_scope and limit and limit[1] == "individual":
         limit = (Decimal("3"), "unconfirmed_role",
                  "Buscas liderazgo. El título operativo y la información disponible no permiten confirmar mando.")
+    if (rubric_version == 4 and prompt_version >= 23 and vacancy_facts and not accepted
+            and search_phrases and all(_LEADERSHIP_GOAL.search(p) for p in search_phrases)
+            and not _authority_confirmed(vacancy_facts)
+            and not any(_authority_confirmed({"description": c}) for c in duty_clauses(vacancy_facts, "requirements"))):
+        from .calibration import individual_scope
+
+        marker = individual_scope(vacancy_facts)
+        if marker and (not limit or limit[0] > LEVEL_LIMIT):
+            limit = (LEVEL_LIMIT, "individual_scope",
+                     f"Tus metas requieren liderazgo. La ficha indica «{marker}» y describe tareas individuales.")
     if extra_limit and (not limit or extra_limit[0] < limit[0]):
         limit = extra_limit
     if limit and raw_score > limit[0]:
@@ -480,6 +490,13 @@ def validate_analysis(payload: dict, *, rubric_version: int = RUBRIC_VERSION, pr
     if rubric_version == 4 and prompt_version >= 21 and total <= Decimal("0.5"):
         review = _low_score_review(score_breakdown, deductions, incomplete,
                                    (vacancy_facts or {}).get("quality") if prompt_version >= 22 else None)
+        if prompt_version >= 23 and review["code"] == "unverified_match":
+            from .calibration import transfer_signals
+
+            terms = transfer_signals(vacancy_facts or {}, profile_evidence or [])
+            if terms:
+                review["shared_terms"] = terms
+                review["reason"] += " La ficha y el CV mencionan " + ", ".join(terms) + "."
     review_scope = (
         rubric_version == 4 and prompt_version >= 22 and total >= 3 and vacancy_facts
         and not accepted and search_phrases and all(_LEADERSHIP_GOAL.search(p) for p in search_phrases)

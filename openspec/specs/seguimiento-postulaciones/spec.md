@@ -156,3 +156,16 @@ El descarte automático SHALL crear un estado Descartadas para vacantes nuevas y
 #### Scenario: Vacante descubierta antes de habilitar la regla
 - **WHEN** se analiza una vacante que ya existía antes de habilitar el descarte por puntaje
 - **THEN** el sistema conserva su seguimiento y no le aplica retroactivamente el umbral
+
+### Requirement: Reconciliar recalificaciones
+La aplicación SHALL actualizar solo decisiones automáticas de puntuación al recalificar y preservar acciones manuales, archivadas y postulaciones.
+
+#### Scenario: Recuperación por umbral
+- **WHEN** una descartada automáticamente alcanza el mínimo
+- **THEN** vuelve a recomendaciones sin duplicar el historial.
+
+### Requirement: Vigencia compartida del panel
+El panel SHALL aplicar a las listas y contadores automáticos el plazo del descubrimiento por perfil.
+#### Scenario: Vencimiento con seguimiento
+- **WHEN** vence la ventana de descubrimiento
+- **THEN** retirar resultados automáticos de las vistas sin borrar decisiones manuales, postulaciones ni análisis

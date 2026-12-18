@@ -314,7 +314,10 @@ class MagnetoConnector:
             company_parts = [cls._clean(part) for part in (company_label or "").split("|")]
             company = next((part for part in company_parts if part), None)
             contract_type = next((part for part in company_parts if part and cls._is_contract(part)), None)
-            values = [cls._clean(node.get_text(" ", strip=True)) for node in card.select("p")]
+            summary = card.select_one('[data-testid="offer-description"], [itemprop="description"], .offer-description')
+            description = cls._clean(summary.get_text(" ", strip=True)) if summary else None
+            values = [cls._clean(node.get_text(" ", strip=True)) for node in card.select("p")
+                      if node is not summary and summary not in node.parents]
             values = [value for value in values if value and value != title and value != company]
             salary = next((value for value in values if cls._is_salary(value)), None)
             contract_type = contract_type or next((value for value in values if cls._is_contract(value)), None)
@@ -337,7 +340,7 @@ class MagnetoConnector:
                 title=title,
                 company=company,
                 location=location,
-                description=None,
+                description=description,
                 original_url=url,
                 raw_data=raw_data,
                 salary=salary,

@@ -24,7 +24,7 @@
     <div class="user-statistics-grid">
       <section class="admin-panel user-statistics-panel" aria-labelledby="follow-up-heading">
         <h2 id="follow-up-heading">Estados actuales de vacantes</h2>
-        <p class="muted">{{ statistics.follow_up_total }} vacante{{ statistics.follow_up_total|pluralize:"s" }} visible{{ statistics.follow_up_total|pluralize:"s" }} en el dashboard, sin filtros de estrellas ni de fecha.</p>
+        <p class="muted">{{ statistics.follow_up_total }} vacante{{ statistics.follow_up_total|pluralize:"s" }} visible{{ statistics.follow_up_total|pluralize:"s" }} en el panel, con la misma vigencia y sin filtrar por estrellas.</p>
         <dl class="user-statistics-list">
           {% for state in statistics.follow_up_states %}
             <div><dt>{{ state.label }}</dt><dd>{{ state.count }}</dd></div>

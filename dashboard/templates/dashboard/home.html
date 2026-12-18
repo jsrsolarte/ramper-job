@@ -93,6 +93,9 @@
             <summary>Ver detalles del análisis</summary>
             <div class="match-details-content">
               {% if analysis.score_breakdown %}<section><h3>Desglose del puntaje</h3>
+              {% if analysis.score_breakdown.scope_review %}
+                <p><strong>Posible sobrecalificación</strong> · Tus metas incluyen dirigir equipos. La ficha no confirma personal a cargo ni autoridad para tomar decisiones. Verifica el alcance del puesto.</p>
+              {% endif %}
               {% if analysis.score_breakdown.low_score_review %}
                 <p><strong>Revisión de nota baja</strong> · {{ analysis.score_breakdown.low_score_review.reason }}</p>
               {% endif %}

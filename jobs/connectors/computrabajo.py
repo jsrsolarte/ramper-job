@@ -1,4 +1,5 @@
 import ipaddress
+import json
 import re
 import socket
 import time
@@ -217,12 +218,44 @@ class ComputrabajoConnector:
             ))
         return self._dedupe(found)
 
+    @staticmethod
+    def _structured_description(soup, title):
+        """Use only a unique JobPosting with the visible title, never a recommendation list."""
+        if not title:
+            return ""
+        found = []
+        for script in soup.select('script[type="application/ld+json"]'):
+            if not script.string or len(script.string) > 500000:
+                continue
+            try:
+                data = json.loads(script.string)
+            except (ValueError, RecursionError):
+                continue
+            nodes = data if isinstance(data, list) else [data]
+            if isinstance(data, dict) and isinstance(data.get("@graph"), list):
+                nodes = nodes + data["@graph"]
+            for node in nodes:
+                if isinstance(node, dict) and node.get("@type") == "JobPosting":
+                    found.append(node)
+        if len(found) != 1:
+            return ""
+        node = found[0]
+        if " ".join(str(node.get("title")).split()).casefold() != " ".join(title.split()).casefold():
+            return ""
+        text = node.get("description")
+        return BeautifulSoup(text, "html.parser").get_text("\n", strip=True) if isinstance(text, str) else ""
+
     def parse_detail(self, html):
         soup = BeautifulSoup(html or "", "html.parser")
         title_node = soup.select_one("h1")
         description_node = soup.select_one("[data-testid='offer-description'], .fs16.t_word_wrap")
         if not description_node or not description_node.get_text(strip=True):
             description_node = soup.select_one('main [itemprop="description"]')
+        description = description_node.get_text("\n", strip=True) if description_node else ""
+        structured = False
+        if not description and title_node:
+            description = self._structured_description(soup, title_node.get_text(" ", strip=True))
+            structured = bool(description)
         text = soup.get_text("\n", strip=True)
         summary = "\n".join(soup.select_one("main").stripped_strings) if soup.select_one("main") else text
         salary = self._summary_value(summary, r"\$\s?[^\n]+")
@@ -234,7 +267,8 @@ class ComputrabajoConnector:
         details = {
             "title": " ".join(title_node.get_text(" ", strip=True).split()) if title_node else None,
             "company": self._company_from_detail(soup),
-            "description": description_node.get_text("\n", strip=True) if description_node else None,
+            "description": description,
+            "description_source": "JobPosting.description" if structured else None,
             "salary": salary,
             "contract_type": contract,
             "location": location,

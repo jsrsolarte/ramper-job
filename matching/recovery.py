@@ -30,7 +30,7 @@ def expire_discovery_if_due(discovery, profile, vacancy, now):
         profile=profile, vacancy=vacancy, status=VacancyAnalysis.Status.COMPLETED,
     ).exists()
     if not completed and (follow_up is None or follow_up.status == VacancyFollowUp.Status.PENDING):
-        discard_follow_up(profile, vacancy, now=now)
+        discard_follow_up(profile, vacancy, now=now, automatic=True)
     return True
 
 

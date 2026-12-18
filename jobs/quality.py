@@ -7,7 +7,7 @@ import re
 from bs4 import BeautifulSoup
 
 
-EXTRACTOR_VERSION = 7
+EXTRACTOR_VERSION = 8
 FIELD_LIMITS = {
     "title": 400, "company": 300, "location": 500, "description": 6000,
     "salary": 200, "contract_type": 200, "requirements": 2500,
@@ -138,6 +138,10 @@ def duty_sources(facts):
             if any(duty_clauses(facts, key))]
 
 
+def labor_description(text):
+    return _labor_description(_clean(_without_company(_without_portal(text))))
+
+
 def _labor_description(text):
     if len(text) < 80 or len(set(text.lower().split())) < 10:
         return False
@@ -199,8 +203,10 @@ def build_vacancy_facts(vacancy):
         elif field not in fields:
             fields[field] = {"value": "", "source": "unknown", "quality": "missing"}
     description = fields["description"]
-    if details.get("description") and details.get("description_source") == "JobPosting.description":
-        description["source"] = f"{vacancy.source}.JobPosting.description"
+    for field, key in (("description", "description"), ("responsibilities", "responsibilities"),
+                       ("requirements", "qualifications")):
+        if details.get(field) and details.get(field + "_source") == "JobPosting." + key:
+            fields[field]["source"] = f"{vacancy.source}.JobPosting.{key}"
     if "<" in description["value"]:
         description["value"] = field_text("description", BeautifulSoup(description["value"], "html.parser").get_text("\n", strip=True))
     filtered = []

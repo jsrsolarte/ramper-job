@@ -75,7 +75,7 @@ El sistema SHALL enviar al modelo una rúbrica común y versionada, y exigir una
 
 #### Scenario: Se evalúa una habilidad o experiencia requerida
 - **WHEN** el modelo evalúa los criterios de la rúbrica
-- **THEN** asigna precisión definida en la rúbrica dentro de los máximos de cada criterio: 2 para competencias y habilidades, 1 para experiencia, 1 para alineación, 0,5 para educación requerida y 0,5 para otros criterios explícitos, excluyendo ubicación y modalidad
+- **THEN** asigna precisión definida en la rúbrica dentro de los máximos de cada criterio: 1,25 para funciones, 1 para competencias, 1 para experiencia, 0,75 para responsabilidad, 0,5 para objetivos, 0,25 para formación y 0,25 para preferencias, excluyendo ubicación y modalidad
 
 #### Scenario: Criterio no requerido o no aplicable
 - **WHEN** la vacante no establece un requisito educativo ni existe otro criterio explícito del perfil que corresponda evaluar
@@ -102,7 +102,7 @@ El sistema SHALL calcular el resultado en estrellas. El modelo aporta los criter
 - **THEN** el sistema conserva 3,25 y usa 3,5 estrellas para la presentación y las decisiones por umbral
 
 #### Scenario: Desglose inválido
-- **WHEN** falta uno de los cinco criterios, su estado no corresponde al puntaje o falta evidencia exigida
+- **WHEN** falta uno de los siete criterios, su estado no corresponde al puntaje o falta evidencia exigida
 - **THEN** el sistema rechaza el intento sin guardar un análisis parcial
 
 #### Scenario: Puntaje o deducción inválidos
@@ -129,7 +129,8 @@ El sistema SHALL distinguir `cumple`, `sin_evidencia` y `contradicho`. Solo una 
 | Al menos una contradicción obligatoria sustentada | 2,5 |
 | Dos o más requisitos obligatorios distintos sin acreditar | 3 |
 | Un requisito obligatorio sin acreditar | 3,5 |
-| Todas las metas exigen liderazgo y la oferta afín no acredita autoridad | 4 |
+| Todas las metas pertinentes exigen liderazgo y la oferta afín no acredita autoridad | 4 |
+| Ejecución individual documentada frente a metas pertinentes de liderazgo desde el prompt 14 | 3 |
 | Desajuste de nivel comprobado por subordinación | 2,5 |
 | Solo requisitos satisfechos o deseables | Sin máximo adicional por requisitos |
 
@@ -325,7 +326,7 @@ El sistema SHALL usar exclusivamente la rúbrica vigente de cinco estrellas para
 - **THEN** el sistema presenta los valores y el desglose almacenados sin reevaluarlos ni usar esa versión para análisis nuevos
 
 ### Requirement: Conservar análisis completados por perfil
-El sistema SHALL reutilizar el análisis completado de una vacante para un perfil sin reevaluarlo por cambios posteriores del perfil, configuración o ficha. Un perfil sin resultado completado SHALL usar su revisión vigente.
+El sistema SHALL reutilizar el análisis completado de una vacante para un perfil sin reevaluarlo por cambios posteriores del perfil, configuración o ficha. La recuperación de evidencia útil para una provisional o una reevaluación explícita SHALL crear un análisis nuevo sin sobrescribir el anterior. Un perfil sin resultado completado SHALL usar su revisión vigente.
 
 #### Scenario: Cambia el perfil después del análisis
 - **WHEN** una persona modifica su perfil tras completarse un análisis
@@ -360,7 +361,7 @@ El sistema SHALL solicitar salida mediante JSON Schema estricto adecuado a la op
 
 ### Requirement: Pesos de la rúbrica 3 y aplicación de máximos
 
-El sistema SHALL conservar la distribución de la rúbrica 3 y aplicar el máximo más restrictivo cuando coincidan varias condiciones. SHALL separar los criterios de idoneidad de los filtros de elegibilidad.
+El sistema SHALL conservar la distribución de la rúbrica 3 para interpretar el historial y aplicar el máximo más restrictivo cuando coincidan varias condiciones. SHALL separar los criterios de idoneidad de los filtros de elegibilidad.
 
 #### Scenario: Pesos y precisión de los criterios
 - **WHEN** se valida un desglose de la rúbrica 3
@@ -387,16 +388,20 @@ El sistema SHALL conservar la distribución de la rúbrica 3 y aplicar el máxim
 
 ### Requirement: Ficha suficiente antes de solicitar una evaluación
 
-El sistema SHALL construir una ficha con campos laborales permitidos, procedencia, versión, señales de conflicto y truncamiento. SHALL excluir HTML y datos crudos de la entrada de evaluación. En el extractor de ficha 1 se requieren al menos 80 caracteres en total entre funciones y requisitos normalizados.
+El sistema SHALL construir una ficha con campos laborales permitidos, procedencia, versión, señales de conflicto y truncamiento. SHALL excluir HTML y datos crudos de la entrada de evaluación. El extractor vigente SHALL aceptar también una descripción laboral de al menos 80 caracteres con señales concretas de tareas o exigencias si funciones y requisitos no suman 80.
 
 #### Scenario: Ficha breve
-- **WHEN** funciones y requisitos suman 68 caracteres aunque la descripción general sea extensa
+- **WHEN** funciones y requisitos suman 68 caracteres y la descripción general solo contiene publicidad
 - **THEN** se guardan 3 estrellas provisionales, se explica la insuficiencia y se difiere la organización
 - **AND** no se invoca el modelo de puntuación ni se inventa un desglose, y el umbral habitual sigue vigente
 
 #### Scenario: Ficha suficiente pero autoridad incierta
 - **WHEN** el contenido alcanza el mínimo pero no confirma mando
 - **THEN** se evalúa normalmente y se distingue la incertidumbre de una subordinación demostrada
+
+#### Scenario: Descripción laboral suficiente
+- **WHEN** una descripción acredita funciones concretas y supera el mínimo sin secciones separadas
+- **THEN** se evalúa conservando la fuente de la descripción sin inventar secciones
 
 ### Requirement: Evidencia completa y trazable por revisión
 
@@ -417,7 +422,7 @@ El sistema SHALL resolver localmente las referencias del modelo sobre fragmentos
 
 ### Requirement: Nivel de responsabilidad frente a metas alternativas
 
-El sistema SHALL considerar las búsquedas como alternativas sin prioridad por orden. Cuando el título coincide exactamente con una meta, ignorando mayúsculas y espacios exteriores, el modelo recibe esa meta para el análisis. SHALL conservar las demás preferencias del perfil y evaluar por separado las competencias, experiencia y credenciales.
+El sistema SHALL considerar las búsquedas como alternativas sin prioridad por orden. Cuando el título coincide exactamente con una meta, ignorando mayúsculas y espacios exteriores, el modelo recibe esa meta para el análisis. Desde el prompt 14 SHALL comparar metas pertinentes y evaluar las credenciales por separado.
 
 #### Scenario: Cambio de nivel voluntario
 - **WHEN** una coordinadora también solicita expresamente el cargo de asesora en tienda y la actividad coincide
@@ -435,6 +440,14 @@ El sistema SHALL considerar las búsquedas como alternativas sin prioridad por o
 #### Scenario: Autoridad respaldada
 - **WHEN** las funciones acreditan dirección de equipo o decisiones sobre presupuesto y metas
 - **THEN** no se aplica el máximo por autoridad incierta, incluso si el título dice asesor
+
+#### Scenario: Alternativa no relacionada
+- **WHEN** se busca liderar logística o ejercer docencia y la ficha describe reparto individual sin mando acreditado
+- **THEN** la docencia no elimina la restricción y el resultado no supera 3 estrellas
+
+#### Scenario: No hay cita verificable de subordinación
+- **WHEN** la ficha carece de una frase admisible en descripción o funciones
+- **THEN** el esquema solicita cadenas vacías para meta y cita de nivel y se mantiene la validación local
 
 ### Requirement: Un proveedor principal y un respaldo por operación
 
@@ -497,3 +510,109 @@ El sistema SHALL presentar estrellas, criterios, razones, brechas, deducciones y
 #### Scenario: Revisión administrativa
 - **WHEN** administración revisa el caso
 - **THEN** puede consultar el contexto y el historial de estados y marcarlo atendido o cerrado sin cambios sin recalificar automáticamente
+
+### Requirement: Evitar entradas grandes en la ruta de capacidad limitada
+
+Con el grupo activo, el sistema SHALL excluir la ruta principal directa \`groq/openai/gpt-oss-120b\` de la rotación de puntuación cuando el contenido de ambos mensajes supere 20 KiB en UTF-8. SHALL conservar toda la evidencia, los controles de admisión y el único respaldo disponible.
+
+#### Scenario: Entrada de puntuación extensa
+- **WHEN** los mensajes de puntuación suman 30 207 bytes
+- **THEN** se elige otro principal disponible o el respaldo y no se consume una petición de prueba
+
+#### Scenario: Entrada dentro del umbral
+- **WHEN** los mensajes suman 20 480 bytes o menos
+- **THEN** se conserva la rotación habitual
+
+### Requirement: Verificación del alcance del cargo
+El sistema SHALL limitar a cuatro estrellas una ficha evaluable sin funciones verificables y a tres la ejecución individual o brecha afirmativa de nivel ante metas exclusivas de mando sin autoridad confirmada. Se conservarán límites inferiores.
+#### Scenario: Reparto en requisitos
+- **WHEN** los requisitos asignan entregas al mensajero y solo se busca mando logístico
+- **THEN** el máximo es tres y se conserva la procedencia.
+#### Scenario: Meta aceptada
+- **WHEN** se busca explícitamente ese cargo
+- **THEN** no se penaliza la experiencia adicional.
+
+### Requirement: Recuperación de rutas de puntuación
+El sistema SHALL distinguir un rechazo aislado de fallos repetidos sin ampliar los intentos.
+#### Scenario: Salida inválida
+- **WHEN** una ruta falla la validación por primera vez
+- **THEN** la pausa de puntuación es breve y se permite como máximo un respaldo.
+
+### Requirement: Coherencia de evidencia y máximos
+El sistema SHALL evitar deducciones por ausencia declarada de evidencia y máximos ante brechas afirmativas de nivel sin cambiar pesos.
+#### Scenario: Ausencia de certificado
+- **WHEN** la justificación solo indica que el certificado no figura
+- **THEN** se registra sin_evidencia sin deducir por contradicción.
+#### Scenario: Alcance inferior
+- **WHEN** hay una brecha de nivel afirmada aunque el cargo incluya mando y no se aceptó explícitamente ese nivel
+- **THEN** se aplica como máximo cuatro sin elevar un límite previo.
+
+### Requirement: Transporte compacto de evidencia
+El sistema SHALL preservar las fuentes, identificadores y criterios de los hechos y medir el tamaño final para seleccionar la ruta.
+#### Scenario: Exceso de tamaño
+- **WHEN** la entrada compacta aún supera el límite de Groq
+- **THEN** se elige otra ruta sin recortar citas.
+
+### Requirement: Cita para una deducción
+Al evaluar el perfil, el sistema SHALL comprobar que la incompatibilidad esté sustentada por una cita de la evidencia seleccionada.
+#### Scenario: Evidencia ajena al requisito
+- **WHEN** la incompatibilidad para una licencia se atribuye a una restricción horaria
+- **THEN** se conserva la explicación para auditoría y no se aplica la deducción.
+
+### Requirement: Distinguir presentación y trabajo
+El sistema SHALL excluir presentaciones corporativas de la evidencia laboral y conservar las funciones contiguas.
+#### Scenario: Solo presentación
+- **WHEN** no queda contenido laboral suficiente
+- **THEN** se obtiene un resultado provisional sin IA.
+
+### Requirement: Verificar conflictos entre fuentes
+El sistema SHALL admitir formulaciones equivalentes si ambas fuentes prueban una incompatibilidad inequívoca.
+#### Scenario: Nivel de inglés
+- **WHEN** el mínimo obligatorio supera el nivel documentado y el modelo declara la contradicción
+- **THEN** se deduce una vez con trazabilidad al perfil y a la oferta.
+
+### Requirement: Recuperación tras un acierto
+El sistema SHALL limitar la escalada de pausas a fallos consecutivos de calidad por ruta de puntuación.
+#### Scenario: Fallos intermitentes
+- **WHEN** un acierto separa dos fallos de puntuación
+- **THEN** el segundo recibe la pausa inicial y se respetan las cuotas.
+
+### Requirement: Calibrar siete criterios
+La aplicación SHALL ponderar funciones, competencias, experiencia comparable, responsabilidad, objetivos, educación y preferencias con 25, 20, 20, 15, 10, 5 y 5 por ciento y mostrar confianza separada.
+
+#### Scenario: Práctica incompatible
+- **WHEN** un profesional sénior recibe una práctica sin solicitar ese nivel
+- **THEN** el máximo es 1,5 estrellas, conservando la evidencia.
+
+### Requirement: Recuperar y auditar evidencia
+Ramper Job SHALL conservar procedencia, distinguir ausencia de contradicción en notas bajas y validar decimales sin redondear la salida del proveedor.
+#### Scenario: Ficha vacía con resumen laboral
+- **WHEN** el detalle solo contiene ruido y la tarjeta identifica tareas suficientes
+- **THEN** usar el resumen con confianza limitada y preservar el original
+#### Scenario: Nota baja sin funciones
+- **WHEN** falta evidencia funcional y el resultado es de media estrella
+- **THEN** señalar incertidumbre sin cambiar los puntos
+
+### Requirement: Recuperación selectiva y revisión del ajuste
+El sistema SHALL recuperar solo fichas vigentes incompletas y señalar la incertidumbre sin cambiar pesos.
+#### Scenario: Mejora de ficha provisional
+- **WHEN** el detalle público de la misma vacante aporta contenido suficiente
+- **THEN** conservar la tarjeta y el historial y encolar una nueva evaluación
+#### Scenario: Información insuficiente
+- **WHEN** la fuente no aporta evidencia nueva o cambia de vacante
+- **THEN** no reemplazar el contenido ni gastar una evaluación
+#### Scenario: Alcance incierto
+- **WHEN** un puesto individual puntúa alto para metas de mando sin autoridad verificable
+- **THEN** indicar que se debe revisar la responsabilidad
+
+### Requirement: Comprobar trabajo individual y competencias transferibles
+El sistema SHALL limitar a 2,5 estrellas el trabajo individual demostrado para metas exclusivamente de mando y preservar máximos inferiores. SHALL señalar coincidencias literales relevantes en notas bajas sin inventar experiencia ni sumar puntos.
+#### Scenario: Trabajo operativo
+- **WHEN** hay una tarea concreta y ejecución individual explícita, sin evidencia de autoridad ni alternativa pertinente aceptada
+- **THEN** se muestra el límite si modifica la puntuación y se conserva el desglose
+#### Scenario: Autoridad desconocida
+- **WHEN** solo falta la mención de equipo o existe una alternativa individual aceptada
+- **THEN** el máximo nuevo no se aplica
+#### Scenario: Posible falso negativo
+- **WHEN** una evaluación de hasta media estrella no acredita funciones y la tarea comparte una herramienta con la evidencia literal del perfil
+- **THEN** se señala la coincidencia para revisión sin acreditar requisitos por semejanza

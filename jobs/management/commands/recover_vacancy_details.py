@@ -62,10 +62,13 @@ def persist(original, result):
     details = dict((v.raw_data or {}).get("details") or {})
     incoming = result.raw_data.get("details") or {}
     details.update({k: incoming[k] for k in fields if incoming.get(k)})
+    for field in ("description", "responsibilities", "requirements"):
+        if incoming.get(field) or (field == "description" and result.description):
+            source = field + "_source"
+            details.pop(source, None)
+            if incoming.get(source):
+                details[source] = incoming[source]
     if result.description:
-        details.pop("description_source", None)
-        if incoming.get("description_source") == "JobPosting.description":
-            details["description_source"] = incoming["description_source"]
         details["description"] = v.description = result.description
     now = timezone.now()
     v.raw_data = {**(v.raw_data or {}), "details": details,

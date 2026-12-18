@@ -37,6 +37,8 @@ def save_listing(listing: JobListing, *, details_confirmed=False) -> tuple[Vacan
     canonical_hash = normalized_url_hash(canonical_url)
     raw_data = dict(listing.raw_data or {})
     details_confirmed = details_confirmed or (raw_data.get("details_fetch") or {}).get("status") == "confirmed"
+    if not details_confirmed and listing.description:
+        raw_data.setdefault("listing_description", listing.description)
     if details_confirmed:
         raw_data["details_fetch"] = {
             **(raw_data.get("details_fetch") or {}),
@@ -112,6 +114,8 @@ def save_listing(listing: JobListing, *, details_confirmed=False) -> tuple[Vacan
                 **existing_details,
                 **{key: value for key, value in incoming_details.items() if value not in (None, "", [])},
             }
+        if incoming_details.get("description") and not incoming_details.get("description_source"):
+            raw_data["details"].pop("description_source", None)
         alternate_urls = list(raw_data.get("alternate_urls", []))
         if canonical_url != vacancy.original_url and canonical_url not in alternate_urls:
             alternate_urls.append(canonical_url)
@@ -138,6 +142,9 @@ def save_listing(listing: JobListing, *, details_confirmed=False) -> tuple[Vacan
     from .quality import build_vacancy_facts
 
     quality_facts = build_vacancy_facts(vacancy)
+    if (quality_facts["quality"]["essential_content_source"] == "listing_description"
+            and (vacancy.quality_facts or {}).get("facts") != quality_facts["facts"]):
+        materially_changed = True
     if vacancy.quality_facts != quality_facts:
         vacancy.quality_facts = quality_facts
         vacancy.save(update_fields=["quality_facts"])
@@ -222,6 +229,9 @@ def confirmed_listing_details(listing):
     if vacancy is None or vacancy.details_status != Vacancy.DetailStatus.CONFIRMED:
         return None
     raw_data = dict(vacancy.raw_data or {})
+    summary = (listing.raw_data or {}).get("listing_description") or listing.description
+    if summary:
+        raw_data["listing_description"] = summary
     return replace(
         listing,
         external_id=vacancy.external_id or listing.external_id,

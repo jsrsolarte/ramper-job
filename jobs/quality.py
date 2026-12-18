@@ -7,7 +7,7 @@ import re
 from bs4 import BeautifulSoup
 
 
-EXTRACTOR_VERSION = 6
+EXTRACTOR_VERSION = 7
 FIELD_LIMITS = {
     "title": 400, "company": 300, "location": 500, "description": 6000,
     "salary": 200, "contract_type": 200, "requirements": 2500,
@@ -199,6 +199,8 @@ def build_vacancy_facts(vacancy):
         elif field not in fields:
             fields[field] = {"value": "", "source": "unknown", "quality": "missing"}
     description = fields["description"]
+    if details.get("description") and details.get("description_source") == "JobPosting.description":
+        description["source"] = f"{vacancy.source}.JobPosting.description"
     if "<" in description["value"]:
         description["value"] = field_text("description", BeautifulSoup(description["value"], "html.parser").get_text("\n", strip=True))
     filtered = []

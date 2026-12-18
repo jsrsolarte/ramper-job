@@ -337,12 +337,18 @@ def _score_limit(requirements, uncertain, individual, mismatch, incomplete, mate
     return None
 
 
-def _low_score_review(scores, deductions, incomplete):
+def _low_score_review(scores, deductions, incomplete, quality=None):
     missing = [k for k, v in scores.items() if v["status"] == "sin_evidencia"]
     conflicts = [k for k, v in scores.items() if v["status"] == "contradicho"]
     if deductions or conflicts:
         code = "conflict"
         reason = "Hay incompatibilidades señaladas. Verifica las citas del desglose."
+    elif quality and set(quality.get("duty_sources", ())) & set(quality.get("truncated_fields", ())):
+        code = "truncated_duties"
+        reason = "La sección de tareas se recortó. Comprueba las funciones en la publicación completa."
+    elif quality and quality.get("duty_sources") and "functions" in missing:
+        code = "unverified_match"
+        reason = "La oferta describe tareas, pero falta demostrar experiencia comparable. Revisa las competencias transferibles."
     elif incomplete or "functions" in missing:
         code = "missing_duties"
         reason = "Faltan tareas verificables para comparar. Revisa la ficha completa antes de descartar."
@@ -472,9 +478,18 @@ def validate_analysis(payload: dict, *, rubric_version: int = RUBRIC_VERSION, pr
     total = rounded_star_score(raw_score)
     review = None
     if rubric_version == 4 and prompt_version >= 21 and total <= Decimal("0.5"):
-        review = _low_score_review(score_breakdown, deductions, incomplete)
+        review = _low_score_review(score_breakdown, deductions, incomplete,
+                                   (vacancy_facts or {}).get("quality") if prompt_version >= 22 else None)
+    review_scope = (
+        rubric_version == 4 and prompt_version >= 22 and total >= 3 and vacancy_facts
+        and not accepted and search_phrases and all(_LEADERSHIP_GOAL.search(p) for p in search_phrases)
+        and not _LEADERSHIP_GOAL.search(vacancy_facts.get("title") or "")
+        and not _authority_confirmed(vacancy_facts)
+        and not any(_authority_confirmed({"description": c}) for c in duty_clauses(vacancy_facts, "requirements"))
+    )
     return {
         "low_score_review": review,
+        "scope_review": bool(review_scope),
         "score": total,
         "raw_score": raw_score,
         "confidence": confidence,
@@ -613,6 +628,7 @@ def save_validated_analysis(analysis, payload: dict, *, quality_context=None, va
     }
     analysis.score_breakdown = {
         **score_breakdown,
+        **({"scope_review": True} if result["scope_review"] else {}),
         **({"low_score_review": result["low_score_review"]} if result["low_score_review"] else {}),
         "confidence": result["confidence"],
         **({"level_limit": result["level_limit"]} if result["level_limit"] else {}),

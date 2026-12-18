@@ -1,7 +1,8 @@
+from datetime import timedelta
 from dataclasses import dataclass
 
 from django.db import transaction
-from django.db.models import Exists, F, Max, OuterRef, Subquery
+from django.db.models import Exists, F, Max, OuterRef, Q, Subquery
 from django.utils import timezone
 
 from dashboard.models import RecommendationEvent, VacancyFollowUp
@@ -9,7 +10,16 @@ from matching.models import ProfileVacancyDiscovery, VacancyAnalysis
 from profiles.locations import vacancy_location_is_eligible
 
 
-def pending_analyses_for_revision(profile, revision, archived_ids):
+def _expired_ids(profile, now):
+    from operations.parameters import current_auto_discard_days
+
+    cutoff = now - timedelta(days=current_auto_discard_days())
+    return ProfileVacancyDiscovery.objects.filter(
+        profile=profile, first_found_at__lte=cutoff,
+    ).values("vacancy_id")
+
+
+def pending_analyses_for_revision(profile, revision, archived_ids, *, now=None):
     """Keep the badge and list aligned while older results remain visible."""
     if not profile or not revision:
         return []
@@ -20,9 +30,9 @@ def pending_analyses_for_revision(profile, revision, archived_ids):
     ).order_by("-created_at", "-pk").values("pk")[:1]
     candidates = VacancyAnalysis.objects.filter(
         profile=profile,
-        profile_revision=revision,
+        profile_revision=revision, vacancy__is_active=True,
         status__in=[VacancyAnalysis.Status.PENDING, VacancyAnalysis.Status.FAILED],
-    ).annotate(
+    ).exclude(vacancy_id__in=_expired_ids(profile, now or timezone.now())).annotate(
         latest_pending_id=Subquery(latest_pending),
         has_completed=Exists(VacancyAnalysis.objects.filter(
             profile=OuterRef("profile"), vacancy=OuterRef("vacancy"),
@@ -37,7 +47,7 @@ def pending_analyses_for_revision(profile, revision, archived_ids):
     ]
 
 
-def current_score_analyses(profile):
+def current_score_analyses(profile, *, now=None):
     """Return the scored analyses currently visible on the applicant dashboard."""
     if not profile:
         return [], None, set()
@@ -48,12 +58,20 @@ def current_score_analyses(profile):
         vacancy=OuterRef("vacancy"),
         status=VacancyAnalysis.Status.COMPLETED,
     ).order_by("-completed_at", "-created_at", "-pk").values("pk")[:1]
+    # Manual decisions remain accessible even after automatic discovery expires.
+    protected = VacancyFollowUp.objects.filter(
+        profile=profile, score_managed=False, archived_at__isnull=True,
+    ).values("vacancy_id")
+    visible = Q(vacancy_id__in=protected) | (
+        Q(vacancy__is_active=True) & ~Q(vacancy_id__in=_expired_ids(profile, now or timezone.now()))
+    )
     analyses = list(
         VacancyAnalysis.objects.filter(
             profile=profile,
             status=VacancyAnalysis.Status.COMPLETED,
             score_stars__isnull=False,
         )
+        .filter(visible)
         .exclude(score_breakdown={})
         .annotate(latest_result_id=Subquery(latest_result))
         .filter(pk=F("latest_result_id"))
@@ -104,8 +122,9 @@ class DashboardTabs:
 
 def dashboard_tabs(profile):
     """Compute all badges from the same lists before filtering and pagination."""
-    scored, revision, archived_ids = current_score_analyses(profile)
-    pending = pending_analyses_for_revision(profile, revision, archived_ids)
+    now = timezone.now()
+    scored, revision, archived_ids = current_score_analyses(profile, now=now)
+    pending = pending_analyses_for_revision(profile, revision, archived_ids, now=now)
     counts, follow_ups = dashboard_follow_up_summary(profile, scored)
     return DashboardTabs(scored, pending, follow_ups, counts)
 
@@ -227,7 +246,7 @@ def mark_recommendations_reviewed(profile, requested_cutoff):
 
 
 @transaction.atomic
-def discard_follow_up(profile, vacancy, *, now=None):
+def discard_follow_up(profile, vacancy, *, now=None, automatic=False):
     """Move a profile's follow-up to discarded and preserve its previous stage."""
     now = now or timezone.now()
     follow_up = (
@@ -240,6 +259,7 @@ def discard_follow_up(profile, vacancy, *, now=None):
             profile=profile,
             vacancy=vacancy,
             status=VacancyFollowUp.Status.DISCARDED,
+            score_managed=automatic,
             previous_status=VacancyFollowUp.Status.PENDING,
             state_changed_at=now,
         )
@@ -248,7 +268,7 @@ def discard_follow_up(profile, vacancy, *, now=None):
     if follow_up.status == VacancyFollowUp.Status.DISCARDED:
         return follow_up, False
 
-    follow_up.score_managed = False
+    follow_up.score_managed = automatic
     follow_up.previous_status = follow_up.status
     follow_up.status = VacancyFollowUp.Status.DISCARDED
     follow_up.state_changed_at = now

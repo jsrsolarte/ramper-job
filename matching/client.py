@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from urllib.parse import urljoin
 
 import requests
+
+from matching import timing
 from django.conf import settings
 
 from .gateway import (OmniRouteError, admission, can_fallback, choose_route, primary_route,
@@ -726,6 +728,7 @@ def _safe_finish_reason(value):
 
 
 def _write_http_call(**fields):
+    timing.observe(fields["stage"], fields["kind"], fields["operation_id"], fields["duration_ms"])
     pending = _deferred_http_calls.get()
     if pending is not None:
         pending.append(fields)
@@ -810,7 +813,10 @@ def _record_post(endpoint, payload, headers, operation_id, stage, kind):
         "requested_output_tokens": payload.get("max_tokens"),
     }
     try:
-        response = _post_completion(endpoint, payload, headers)
+        timeout = settings.OMNIROUTE_TIMEOUT_SECONDS
+        if stage == "scoring" and kind == "initial" and settings.OMNIROUTE_PRIMARY_POOL:
+            timeout = min(timeout, settings.OMNIROUTE_PRIMARY_SCORE_TIMEOUT)
+        response = _post_completion(endpoint, payload, headers, timeout=timeout)
     except OmniRouteError as exc:
         _write_http_call(**fields, http_outcome="failed", error_category=exc.category,
                          duration_ms=_duration_ms(started))
@@ -819,13 +825,13 @@ def _record_post(endpoint, payload, headers, operation_id, stage, kind):
     return response, call_id
 
 
-def _post_completion(endpoint, payload, headers):
+def _post_completion(endpoint, payload, headers, *, timeout):
     try:
         response = requests.post(
             endpoint,
             json=payload,
             headers=headers,
-            timeout=settings.OMNIROUTE_TIMEOUT_SECONDS,
+            timeout=timeout,
         )
         response.raise_for_status()
         return response

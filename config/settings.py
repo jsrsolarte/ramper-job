@@ -205,6 +205,9 @@ CELERY_BEAT_SCHEDULE = {
         "schedule": crontab(hour=3, minute=45),
     },
 }
+# Redis assigns lower numbers to more urgent work. Fetch only for free slots.
+CELERY_WORKER_PREFETCH_MULTIPLIER = 1
+CELERY_WORKER_DISABLE_PREFETCH = True
 CELERY_TASK_TRACK_STARTED = True
 CELERY_TASK_TIME_LIMIT = 15 * 60
 ANALYSIS_RECOVERY_INTERVAL_SECONDS = int(os.getenv("ANALYSIS_RECOVERY_INTERVAL_SECONDS", "60"))
@@ -225,6 +228,9 @@ OMNIROUTE_TIMEOUT_SECONDS = int(os.getenv("OMNIROUTE_TIMEOUT_SECONDS", "180"))
 OMNIROUTE_CHAT_COMPLETIONS_PATH = os.getenv("OMNIROUTE_CHAT_COMPLETIONS_PATH") or "chat/completions"
 
 # Shared across workers and web processes when a gateway and Redis are configured.
+OMNIROUTE_PRIMARY_SCORE_TIMEOUT = max(1, min(
+    OMNIROUTE_TIMEOUT_SECONDS, int(os.getenv("OMNIROUTE_PRIMARY_SCORE_TIMEOUT", "25")),
+))
 OMNIROUTE_GUARDS = bool(OMNIROUTE_BASE_URL and os.getenv("REDIS_URL"))
 OMNIROUTE_CONCURRENCY = max(1, int(os.getenv("OMNIROUTE_CONCURRENCY", "2")))
 OMNIROUTE_ROUTES = {

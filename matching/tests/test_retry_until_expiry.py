@@ -111,3 +111,15 @@ class RetryUntilExpiryTests(TestCase):
         self.analysis.refresh_from_db()
         self.assertEqual(self.analysis.status, VacancyAnalysis.Status.SUPERSEDED)
         dispatch.assert_called_once_with(replacement.pk)
+
+    @patch("matching.tasks.analyze_vacancy_for_profile")
+    def test_reanalysis_gets_background_priority(self, task):
+        from matching.recovery import _dispatch_analysis
+        _dispatch_analysis(self.analysis.pk)
+        task.delay.assert_called_once_with(self.analysis.pk)
+        VacancyAnalysis.objects.create(
+            profile=self.profile, profile_revision=self.analysis.profile_revision,
+            vacancy=self.vacancy, matching_config=self.config, status="completed",
+        )
+        _dispatch_analysis(self.analysis.pk)
+        task.apply_async.assert_called_once_with(args=(self.analysis.pk,), priority=9)

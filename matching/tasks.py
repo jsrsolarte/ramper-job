@@ -11,6 +11,7 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
 from jobs.models import Vacancy
+from matching import timing
 from matching.gateway import retry_delay, should_retry
 from matching.client import OmniRouteError, mark_model_validation, request_model_analysis, request_model_organization
 from matching.models import AICallAttempt, AnalysisSourceQuery, PROMPT_VERSION, RUBRIC_VERSION, MatchingConfig, ProfileVacancyDiscovery, VacancyAnalysis, VacancyOrganization
@@ -245,6 +246,7 @@ def _replacement_reason(config):
 
 
 @shared_task(bind=True, name="matching.tasks.analyze_vacancy_for_profile")
+@timing.measured_delivery
 def analyze_vacancy_for_profile(self, analysis_id):
     if processing_is_paused():
         analyze_vacancy_for_profile.apply_async(args=(analysis_id,), countdown=60)
@@ -281,6 +283,7 @@ def analyze_vacancy_for_profile(self, analysis_id):
     if analysis is None:
         logger.info("Se omite la entrega duplicada o no elegible del análisis %s.", analysis_id)
         return None
+    timing.claim(analysis, "scoring")
     run = begin_run(
         kind=OperationalRun.Kind.ANALYSIS,
         operation="vacancy_analysis",
@@ -473,6 +476,7 @@ def _record_ai_attempt(*, analysis=None, organization=None, stage, duration_ms, 
                        format_action=AICallAttempt.FormatAction.DIRECT):
     AICallAttempt.objects.create(
         analysis=analysis, organization=organization, stage=stage, duration_ms=duration_ms,
+        timing=timing.snapshot(stage),
         outcome=outcome, input_tokens=input_tokens, output_tokens=output_tokens,
         error_category=error_category[:80], format_action=format_action,
     )
@@ -509,7 +513,7 @@ def _record_repair_attempt(*, primary_stage, analysis=None, organization=None,
 @transaction.atomic
 def queue_organization(analysis):
     """Queue one reusable organization result for the vacancy/config/content version."""
-    analysis = VacancyAnalysis.objects.select_for_update().select_related(
+    analysis = VacancyAnalysis.objects.select_for_update(of=("self",)).select_related(
         "vacancy", "matching_config", "profile"
     ).get(pk=analysis.pk)
     if analysis.status != VacancyAnalysis.Status.COMPLETED or analysis.score_stars is None:
@@ -557,6 +561,7 @@ def queue_organization(analysis):
 
 
 @shared_task(bind=True, name="matching.tasks.organize_vacancy")
+@timing.measured_delivery
 def organize_vacancy(self, organization_id):
     if processing_is_paused():
         organize_vacancy.apply_async(args=(organization_id,), countdown=60)
@@ -568,7 +573,7 @@ def organize_vacancy(self, organization_id):
         return organization_id if organization else None
     now = timezone.now()
     with transaction.atomic():
-        organization = VacancyOrganization.objects.select_for_update().select_related(
+        organization = VacancyOrganization.objects.select_for_update(of=("self",)).select_related(
             "vacancy", "matching_config"
         ).filter(pk=organization_id).first()
         if not organization or organization.status == VacancyOrganization.Status.COMPLETED:
@@ -583,6 +588,7 @@ def organize_vacancy(self, organization_id):
             return None
         organization.processing_started_at = now
         organization.save(update_fields=["processing_started_at", "updated_at"])
+    timing.claim(organization, "organization")
     started = perf_counter()
     try:
         result = request_model_organization(

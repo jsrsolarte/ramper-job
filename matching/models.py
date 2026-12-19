@@ -323,6 +323,7 @@ class AICallAttempt(models.Model):
     format_action = models.CharField(
         max_length=24, choices=FormatAction.choices, default=FormatAction.DIRECT,
     )
+    timing = models.JSONField(null=True, blank=True)
     duration_ms = models.PositiveIntegerField()
     outcome = models.CharField(max_length=16, choices=Outcome.choices)
     input_tokens = models.PositiveIntegerField(null=True, blank=True)

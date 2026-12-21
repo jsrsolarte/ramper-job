@@ -156,9 +156,41 @@ class PoolTests(TestCase):
     @override_settings(OMNIROUTE_PRIMARY_POOL=("groq/openai/gpt-oss-120b", "agy/test"))
     @patch("matching.client._validated_attempt")
     def test_size_uses_utf8_bytes_without_removing_evidence(self, attempt):
-        facts = [{"source_excerpt": "á" * 11000}]
+        facts = [{"source_excerpt": "á" * (gateway.GROQ_SCORE_INPUT_BYTES // 2 + 1)}]
         client.request_model_analysis(profile_evidence=facts, search_phrases=[], locations=[],
             remote_ok=False, vacancy={}, prompt="Prueba", parameters={})
         attempt.assert_called_once()
         self.assertEqual(attempt.call_args.kwargs["model"], "agy/test")
         self.assertEqual(attempt.call_args.kwargs["input_data"]["profile_evidence"], facts)
+
+
+class RouteSafetyTests(TestCase):
+    model = "openrouter/nvidia/nemotron-3-ultra-550b-a55b:free"
+
+    def test_only_public_organization(self):
+        for stage in ["profile_evidence", "keywords", "title_preselection", "scoring", "unknown"]:
+            self.assertFalse(gateway.route_allowed(stage, self.model))
+        self.assertTrue(gateway.route_allowed("organization", self.model))
+        self.assertTrue(gateway.route_allowed("scoring", "openrouter/other"))
+
+    @override_settings(OMNIROUTE_GUARDS=True)
+    @patch("matching.gateway._store")
+    def test_missing_endpoint_vs_quota(self, store):
+        store.return_value.ttl.return_value = -2
+        for code, hint, wait in [(404, 0, 1800), (429, 0, 120), (429, 3600, 3600)]:
+            response = rejected(code)
+            category = client._classify_http_error(response, code)
+            self.assertEqual(category, f"omniroute.http_{code}")
+            with self.assertRaises(gateway.OmniRouteError):
+                with gateway.admission(self.model):
+                    raise gateway.OmniRouteError("test", category=category, retry_after=hint)
+            self.assertEqual(store.return_value.eval.call_args.args[-1], wait)
+
+    def test_keep_all_nonempty_warnings_and_duplicate_references(self):
+        quality = {"company_text_removed": [], "portal_text_removed": ["X"], "conflicts": []}
+        data = {"vacancy": {"quality": quality}, "profile_evidence": [
+            dict(id=i, source_excerpt="Inventarios") for i in ("a", "b")]}
+        result = client._compact_score_input(data)
+        self.assertEqual(result["vacancy"]["quality"], {"portal_text_removed": ["X"], "conflicts": []})
+        self.assertEqual(result["profile_evidence"], data["profile_evidence"])
+        self.assertIn("company_text_removed", quality)

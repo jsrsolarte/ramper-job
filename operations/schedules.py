@@ -1,8 +1,7 @@
 from datetime import timedelta
 
-from celery.schedules import schedule
+from celery.schedules import schedule, schedstate
 from django.conf import settings
-from django.db import DatabaseError
 
 
 class DatabaseRefreshInterval(schedule):
@@ -13,11 +12,19 @@ class DatabaseRefreshInterval(schedule):
         super().__init__(run_every=run_every, relative=relative, nowfun=nowfun, app=app)
 
     def is_due(self, last_run_at):
-        try:
-            from .parameters import current_refresh_interval_minutes
+        from .scheduling import next_periodic_refresh_schedule
 
-            minutes = current_refresh_interval_minutes()
-        except DatabaseError:
-            minutes = settings.JOB_REFRESH_MINUTES
-        self.run_every = timedelta(minutes=minutes)
-        return super().is_due(last_run_at)
+        now = self.now()
+        plan = next_periodic_refresh_schedule(now=now, initial_anchor=last_run_at)
+        if plan["status"] != "scheduled" or plan.get("quiet_window"):
+            return schedstate(False, 30)
+        due = plan["next_at"]
+        remaining = (due - now).total_seconds()
+        if remaining > 0:
+            return schedstate(False, min(60, remaining))
+        # Beat may have just dispatched or restarted while the worker is busy.
+        # The worker still atomically claims the persisted cycle.
+        since_dispatch = (now - last_run_at).total_seconds()
+        if last_run_at >= due and 0 <= since_dispatch < 60:
+            return schedstate(False, 60 - since_dispatch)
+        return schedstate(True, 60)

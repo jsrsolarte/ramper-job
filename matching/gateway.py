@@ -83,6 +83,10 @@ def _route_key(model):
 
 
 def route_allowed(stage, model):
+    # NVIDIA's free endpoint disallows private data. Only organization
+    # receives exclusively public listing data, without profile search terms.
+    if model.lower() == "openrouter/nvidia/nemotron-3-ultra-550b-a55b:free":
+        return stage == "organization"
     if stage not in {"profile_evidence", "scoring"}:
         return True
     return model.lower().partition("/")[0] not in {"cf", "@cf", "cloudflare", "cloudflare-workers-ai"}
@@ -126,8 +130,13 @@ def admission(model):
                 raise OmniRouteError("Ruta en pausa.", category="omniroute.cooldown", retry_after=max(1, ttl))
         yield
     except OmniRouteError as exc:
-        if exc.category in PAUSES:
-            exc.retry_after = max(PAUSES[exc.category], exc.retry_after)
+        pause = PAUSES.get(exc.category)
+        if model.lower().startswith("openrouter/") and exc.category == "omniroute.http_404":
+            # A missing endpoint affects this route across stages, unlike a
+            # bad completion. Keep 404 distinct from quota and schema errors.
+            pause = 1800
+        if pause:
+            exc.retry_after = max(pause, exc.retry_after)
             try:
                 # A second in-flight failure must never shorten a provider's pause.
                 store.eval("if redis.call('ttl',KEYS[1]) < tonumber(ARGV[1]) then "
@@ -192,9 +201,9 @@ def should_retry(exc, retries, limit):
     }
 
 
-# Synthetic staging probes accepted 16,752 input bytes and rejected 30,207
-# with HTTP 413. This is a routing heuristic, not a provider token limit.
-GROQ_SCORE_INPUT_BYTES = 20 * 1024
+# Synthetic scoring accepted 27,561 UTF-8 bytes. At 29,050 a probe timed
+# out, and a previous 30,207-byte request got 413. Not a token guarantee.
+GROQ_SCORE_INPUT_BYTES = 27 * 1024
 
 
 def primary_route(stage, *, input_bytes=0):
@@ -263,6 +272,8 @@ def can_fallback(stage, model, exc):
                     end
                 end
             """, 2, key, key + ":failures")
+    if model.lower().startswith("openrouter/") and exc.category == "omniroute.http_404":
+        return True  # Admission already paused the route.
     if settings.OMNIROUTE_GUARDS and exc.category not in PAUSES and exc.category != "omniroute.cooldown":
         with _available():
             store = _store()

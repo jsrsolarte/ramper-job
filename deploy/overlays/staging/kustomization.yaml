@@ -13,7 +13,7 @@ patches:
     patch: |-
       - op: replace
         path: /data/APP_VERSION
-        value: 1.11.4
+        value: 1.11.5
   - target:
       kind: ConfigMap
       name: ramper-job-config
@@ -69,4 +69,4 @@ patches:
 images:
   - name: ramper-job
     newName: ghcr.io/jsrsolarte/ramper-job
-    newTag: 604fcf8785630a1c761ab8843a70a85944330f87
+    newTag: d0997a0dcada9187f0fde80951609be435842b8c

@@ -246,6 +246,23 @@ def can_fallback(stage, model, exc):
     if exc.category in {"configuration", "omniroute.busy", "omniroute.guard_unavailable",
                         "omniroute.http_401", "omniroute.http_403"}:
         return False
+    if settings.OMNIROUTE_GUARDS and stage == "scoring" and exc.category in {
+        "omniroute.timeout", "omniroute.connection", "omniroute.http_502",
+        "omniroute.http_503", "omniroute.http_504",
+    }:
+        # Additional scoring-only circuit. Admission already respects Retry-After.
+        key = _quality_key(stage, model)
+        with _available():
+            _store().eval("""
+                local count = redis.call('incr', KEYS[2])
+                redis.call('expire', KEYS[2], 1800)
+                if count >= 2 then
+                    local delay = count == 2 and 300 or 900
+                    if redis.call('ttl', KEYS[1]) < delay then
+                        redis.call('set', KEYS[1], 1, 'EX', delay)
+                    end
+                end
+            """, 2, key, key + ":failures")
     if settings.OMNIROUTE_GUARDS and exc.category not in PAUSES and exc.category != "omniroute.cooldown":
         with _available():
             store = _store()

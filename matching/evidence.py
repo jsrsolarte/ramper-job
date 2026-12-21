@@ -5,7 +5,10 @@ import re
 import textwrap
 import unicodedata
 
-from django.db import transaction
+from random import uniform
+from time import sleep
+
+from django.db import OperationalError, connection, transaction
 
 from profiles.extract import extract_revision_text
 from profiles.models import ProfileRevision
@@ -148,15 +151,31 @@ def _evidence_chunks(source_text):
 
 
 def ensure_profile_artifacts(profile_revision, config):
+    # Immutable cache hits need no row locks. Recheck both after locking on a miss.
+    evidence = ProfileEvidence.objects.filter(
+        profile_revision=profile_revision, extractor_version=EVIDENCE_EXTRACTOR_VERSION,
+    ).first()
+    if evidence is not None:
+        terms = ProfileSearchTerms.objects.filter(profile_revision=profile_revision, matching_config=config).first()
+        if terms is not None:
+            return evidence, terms
     # Flush request metrics after the transaction exits, including on rollback.
-    with defer_http_metrics():
-        return _ensure_profile_artifacts(profile_revision, config)
+    for attempt in range(3):
+        try:
+            with defer_http_metrics():
+                return _ensure_profile_artifacts(profile_revision, config)
+        except OperationalError as exc:
+            # Only retry after a complete rollback, never inside a caller's transaction.
+            if (connection.in_atomic_block or attempt == 2
+                    or getattr(exc.__cause__, "sqlstate", None) != "40P01"):
+                raise
+            sleep(uniform(0.05, 0.2) * (attempt + 1))
 
 
 @transaction.atomic
 def _ensure_profile_artifacts(profile_revision, config):
     """Return the current evidence and search terms, creating either only once."""
-    revision = ProfileRevision.objects.select_for_update().select_related("profile").get(pk=profile_revision.pk)
+    revision = ProfileRevision.objects.select_for_update(of=("self",), no_key=True).select_related("profile").get(pk=profile_revision.pk)
     evidence = ProfileEvidence.objects.filter(
         profile_revision=revision,
         extractor_version=EVIDENCE_EXTRACTOR_VERSION,

@@ -37,7 +37,16 @@ def expire_discovery_if_due(discovery, profile, vacancy, now):
 def _dispatch_analysis(analysis_id):
     from matching.tasks import analyze_vacancy_for_profile
 
-    analyze_vacancy_for_profile.delay(analysis_id)
+    # Redis uses 0 for normal work and 9 for background work. Include
+    # reconciled dispatches so recovery cannot promote a whole stale batch.
+    previous = VacancyAnalysis.objects.filter(
+        profile_id=OuterRef("profile_id"), vacancy_id=OuterRef("vacancy_id"),
+        status=VacancyAnalysis.Status.COMPLETED,
+    )
+    if VacancyAnalysis.objects.filter(pk=analysis_id).filter(Exists(previous)).exists():
+        analyze_vacancy_for_profile.apply_async(args=(analysis_id,), priority=9)
+    else:
+        analyze_vacancy_for_profile.delay(analysis_id)
 
 
 def enqueue_analysis(analysis_id, *, force=False):
@@ -69,7 +78,7 @@ def claim_analysis(analysis_id):
     lease_cutoff = now - timedelta(seconds=settings.ANALYSIS_RECOVERY_LEASE_SECONDS)
     with transaction.atomic():
         analysis = (
-            VacancyAnalysis.objects.select_for_update()
+            VacancyAnalysis.objects.select_for_update(of=("self",))
             .select_related("profile", "profile_revision", "vacancy", "matching_config")
             .filter(pk=analysis_id)
             .first()

@@ -675,3 +675,32 @@ class RefreshTasksTests(TestCase):
             self.assertEqual(profile.profile_run.status, expected)
             self.assertEqual(source.is_partial, expected == "partial")
             self.assertFalse(_finish_batch_profile(profile.pk))
+
+    def test_reconciliation_between_preparation_and_planning_cannot_close_the_batch(self):
+        from operations.tasks import reconcile_refresh_work
+        from jobs.resumable import _finish_batch_profile
+        batch = RefreshBatch.objects.create(status="running", started_at=timezone.now())
+        bp = RefreshBatchProfile.objects.create(
+            batch=batch, profile=self.profile, lease_token="synthetic", prepared_at=timezone.now(),
+            profile_run=OperationalRun.objects.create(kind="ingestion", operation="profile_refresh"),
+        )
+        reconcile_refresh_work.run()
+        bp.refresh_from_db()
+        batch.refresh_from_db()
+        self.assertIsNone(bp.finished_at)
+        self.assertIsNone(batch.finished_at)
+        batch.planned_at = timezone.now()
+        batch.save(update_fields=["planned_at"])
+        for i, state in enumerate(["succeeded", "running"]):
+            item = RefreshWorkItem.objects.create(
+                batch=batch, source="test", status=state, identity=str(i),
+                source_run=OperationalRun.objects.create(kind="ingestion", operation="source_query"),
+            )
+            RefreshWorkProfile.objects.create(work_item=item, batch_profile=bp, revision_id=self.revision.pk)
+        self.assertFalse(_finish_batch_profile(bp.pk))
+        item.status = "failed"
+        item.save(update_fields=["status"])
+        self.assertTrue(_finish_batch_profile(bp.pk))
+        batch.refresh_from_db()
+        self.assertEqual(batch.status, "partial")
+        self.assertGreaterEqual(batch.finished_at, batch.planned_at)

@@ -116,7 +116,9 @@ def _finish_batch_profile(batch_profile_id, *, failed=False, stale=False):
         ).filter(pk=batch_profile_id).first()
         if batch_profile is None or batch_profile.finished_at:
             return False
-        if not batch_profile.prepared_at and not batch_profile.batch.planned_at:
+        # Preparation only produces search terms. Until planning commits, an
+        # empty set of work links cannot be interpreted as finished work.
+        if not batch_profile.batch.planned_at:
             return False
 
         unfinished = batch_profile.work_links.exclude(
@@ -322,7 +324,7 @@ def prepare_refresh_batch(profile_leases, command_run_id=None, leases_already_cl
         status=RefreshBatch.Status.RUNNING,
         started_at=timezone.now(),
     )
-    scheduled = 0
+    pending_profiles = []
     for profile_id, token in claimed.items():
         profile = Profile.objects.select_related("owner").filter(
             pk=profile_id, owner__is_active=True, cv_file__gt="", revision_number__gt=0,
@@ -345,12 +347,14 @@ def prepare_refresh_batch(profile_leases, command_run_id=None, leases_already_cl
             profile_run=profile_run,
             lease_token=token,
         )
-        prepare_refresh_profile.delay(batch_profile.pk)
-        scheduled += 1
+        pending_profiles.append(batch_profile.pk)
 
-    if not scheduled:
+    # A fast consumer must see the entire membership before it can plan.
+    for batch_profile_id in pending_profiles:
+        prepare_refresh_profile.delay(batch_profile_id)
+    if not pending_profiles:
         plan_refresh_batch.delay(batch.pk)
-    return {"scheduled_profiles": scheduled}
+    return {"scheduled_profiles": len(pending_profiles)}
 
 
 @shared_task(bind=True, name="jobs.resumable.prepare_refresh_profile", max_retries=3)

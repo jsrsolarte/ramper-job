@@ -2,6 +2,7 @@ from datetime import timedelta
 
 from celery.schedules import schedule, schedstate
 from django.conf import settings
+from django.db import DatabaseError
 
 
 class DatabaseRefreshInterval(schedule):
@@ -12,10 +13,15 @@ class DatabaseRefreshInterval(schedule):
         super().__init__(run_every=run_every, relative=relative, nowfun=nowfun, app=app)
 
     def is_due(self, last_run_at):
+        from .parameters import current_refresh_interval_minutes
         from .scheduling import next_periodic_refresh_schedule
 
         now = self.now()
-        plan = next_periodic_refresh_schedule(now=now, initial_anchor=last_run_at)
+        try:
+            self.run_every = timedelta(minutes=current_refresh_interval_minutes())
+        except DatabaseError:
+            return schedstate(False, 30)
+        plan = next_periodic_refresh_schedule(now=now, initial_anchor=last_run_at, interval=self.run_every)
         if plan["status"] != "scheduled" or plan.get("quiet_window"):
             return schedstate(False, 30)
         due = plan["next_at"]

@@ -63,7 +63,7 @@ def claim_periodic_refresh_start(*, started_at=None):
     return timestamp
 
 
-def next_periodic_refresh_schedule(*, now=None):
+def next_periodic_refresh_schedule(*, now=None, initial_anchor=None, interval=None):
     """Return the shared estimate or an explicit paused/unavailable state."""
     try:
         paused = bool(current_parameter_value(PROCESSING_PAUSED_KEY, 0))
@@ -73,9 +73,9 @@ def next_periodic_refresh_schedule(*, now=None):
         current = now or timezone.now()
         quiet = automatic_searches_paused(now=current)
         state = PeriodicRefreshState.objects.filter(pk=1).first()
-        interval = timedelta(minutes=current_refresh_interval_minutes())
+        interval = interval or timedelta(minutes=current_refresh_interval_minutes())
         # Before the first persisted cycle, provide a useful estimate from now.
-        next_at = (state.last_started_at if state else current) + interval
+        next_at = (state.last_started_at if state else (initial_anchor or current)) + interval
         if quiet:
             # A cycle that became overdue before or during the quiet window is
             # estimated at the first allowed instant, never in the past.

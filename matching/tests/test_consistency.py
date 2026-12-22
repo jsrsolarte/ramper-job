@@ -72,7 +72,7 @@ class ConsistencyTests(SimpleTestCase):
         excerpt = "Coordiné entregas en Bogotá. " * 7
         facts = [dict(id=str(i), statement=excerpt, source_excerpt=excerpt,
                       normalized_terms=["coordine", "entregas"], category="experience",
-                      criteria=["skills", "alignment"], period="", metrics="") for i in range(44)]
+                      criteria=["skills", "alignment"], period="", metrics="") for i in range(48)]
         for large in [False, True]:
             if large:
                 facts[0]["source_excerpt"] = "é" * 11000

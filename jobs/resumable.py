@@ -95,6 +95,19 @@ def _enqueue_work_item(work_item_id):
     return bool(updated)
 
 
+def _publish_partial_sources(batch):
+    # Only the terminal batch can distinguish mixed queries from a total outage.
+    statuses = {}
+    for source, status in batch.work_items.values_list("source", "status"):
+        statuses.setdefault(source, set()).add(status)
+    for source, outcomes in sorted(statuses.items()):
+        if (RefreshWorkItem.Status.PARTIAL in outcomes or
+                {RefreshWorkItem.Status.SUCCEEDED, RefreshWorkItem.Status.FAILED} <= outcomes):
+            JobSourceStatus.objects.filter(source=source).update(
+                available=False, status_message=JobSourceStatus.PARTIAL_MESSAGE,
+            )
+
+
 def _finish_batch_profile(batch_profile_id, *, failed=False, stale=False):
     with transaction.atomic():
         profile_run = None
@@ -103,7 +116,9 @@ def _finish_batch_profile(batch_profile_id, *, failed=False, stale=False):
         ).filter(pk=batch_profile_id).first()
         if batch_profile is None or batch_profile.finished_at:
             return False
-        if not batch_profile.prepared_at and not batch_profile.batch.planned_at:
+        # Preparation only produces search terms. Until planning commits, an
+        # empty set of work links cannot be interpreted as finished work.
+        if not batch_profile.batch.planned_at:
             return False
 
         unfinished = batch_profile.work_links.exclude(
@@ -142,7 +157,11 @@ def _finish_batch_profile(batch_profile_id, *, failed=False, stale=False):
         batch_profile.save(update_fields=("failed", "stale", "source_results", "finished_at"))
 
         profile_run = batch_profile.profile_run
-        run_status = OperationalRun.Status.FAILED if work_failed and not found_ids else (
+        useful = bool(found_ids) or any(
+            link.work_item.status in (RefreshWorkItem.Status.SUCCEEDED, RefreshWorkItem.Status.PARTIAL)
+            for link in links
+        )
+        run_status = OperationalRun.Status.FAILED if work_failed and not useful else (
             OperationalRun.Status.PARTIAL if work_failed or batch_profile.stale else OperationalRun.Status.SUCCEEDED
         )
         finish_run(
@@ -154,10 +173,11 @@ def _finish_batch_profile(batch_profile_id, *, failed=False, stale=False):
 
         batch = batch_profile.batch
         if not batch.profiles.filter(finished_at__isnull=True).exists():
-            profile_states = list(batch.profiles.values_list("failed", "stale"))
-            if profile_states and all(is_failed for is_failed, _ in profile_states):
+            _publish_partial_sources(batch)
+            profile_states = set(batch.profiles.values_list("profile_run__status", flat=True))
+            if profile_states == {OperationalRun.Status.FAILED}:
                 batch.status = RefreshBatch.Status.FAILED
-            elif any(is_failed or is_stale for is_failed, is_stale in profile_states):
+            elif profile_states - {OperationalRun.Status.SUCCEEDED}:
                 batch.status = RefreshBatch.Status.PARTIAL
             else:
                 batch.status = RefreshBatch.Status.SUCCEEDED
@@ -170,7 +190,7 @@ def _finish_batch_profile(batch_profile_id, *, failed=False, stale=False):
         record_admin_profile_result(
             batch_profile.batch.command_id,
             results=list(batch_profile.source_results.values()),
-            failed=batch_profile.failed or batch_profile.stale,
+            failed=run_status == OperationalRun.Status.FAILED or batch_profile.stale,
         )
     return True
 
@@ -304,7 +324,7 @@ def prepare_refresh_batch(profile_leases, command_run_id=None, leases_already_cl
         status=RefreshBatch.Status.RUNNING,
         started_at=timezone.now(),
     )
-    scheduled = 0
+    pending_profiles = []
     for profile_id, token in claimed.items():
         profile = Profile.objects.select_related("owner").filter(
             pk=profile_id, owner__is_active=True, cv_file__gt="", revision_number__gt=0,
@@ -327,12 +347,14 @@ def prepare_refresh_batch(profile_leases, command_run_id=None, leases_already_cl
             profile_run=profile_run,
             lease_token=token,
         )
-        prepare_refresh_profile.delay(batch_profile.pk)
-        scheduled += 1
+        pending_profiles.append(batch_profile.pk)
 
-    if not scheduled:
+    # A fast consumer must see the entire membership before it can plan.
+    for batch_profile_id in pending_profiles:
+        prepare_refresh_profile.delay(batch_profile_id)
+    if not pending_profiles:
         plan_refresh_batch.delay(batch.pk)
-    return {"scheduled_profiles": scheduled}
+    return {"scheduled_profiles": len(pending_profiles)}
 
 
 @shared_task(bind=True, name="jobs.resumable.prepare_refresh_profile", max_retries=3)
@@ -676,7 +698,7 @@ def _finish_work_item(item_id, token, *, status):
             source=item.source,
             defaults={
                 "available": item.available and status == RefreshWorkItem.Status.SUCCEEDED,
-                "status_message": "" if item.available else "La consulta a la fuente fue parcial.",
+                "status_message": "" if item.available else JobSourceStatus.PARTIAL_MESSAGE,
                 "last_checked_at": item.finished_at,
                 "last_success_at": item.finished_at if item.available else item.source_run.finished_at,
                 "last_vacancy_count": item.source_run.item_count,

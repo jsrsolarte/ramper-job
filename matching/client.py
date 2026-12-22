@@ -460,6 +460,13 @@ def _compact_score_input(data):
                          if k != "description" or v != RUBRIC_CRITERIA.get(key, {}).get("label")}
                    if isinstance(item, dict) else item for key, item in criteria.items()}
         data = {**data, "matching_parameters": {**params, "rubric": {**rubric, "criteria": compact}}}
+    vacancy = data.get("vacancy") or {}
+    quality = vacancy.get("quality")
+    if isinstance(quality, dict):
+        # Empty cleanup metadata conveys no quotation or scoring evidence.
+        quality = {key: value for key, value in quality.items()
+                   if key not in ("company_text_removed", "portal_text_removed") or value != []}
+        data = {**data, "vacancy": {**vacancy, "quality": quality}}
     facts = data.get("profile_evidence")
     if not facts:
         return data

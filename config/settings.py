@@ -133,6 +133,7 @@ SECURE_REFERRER_POLICY = "same-origin"
 CELERY_BROKER_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
 CELERY_RESULT_BACKEND = os.getenv("REDIS_URL", "redis://localhost:6379/0")
 CELERY_TIMEZONE = TIME_ZONE
+CELERY_BEAT_SCHEDULER = "operations.beat:RefreshScheduler"
 JOB_REFRESH_MINUTES = int(os.getenv("JOB_REFRESH_MINUTES", "120"))
 REFRESH_LOCATION_BATCH_SIZE = min(6, max(1, int(os.getenv("REFRESH_LOCATION_BATCH_SIZE", "6"))))
 REFRESH_DETAIL_BATCH_SIZE = min(5, max(1, int(os.getenv("REFRESH_DETAIL_BATCH_SIZE", "5"))))

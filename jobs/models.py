@@ -93,6 +93,12 @@ class VacancyDetailLease(models.Model):
 
 
 class JobSourceStatus(models.Model):
+    PARTIAL_MESSAGE = "La consulta a la fuente fue parcial."
+
+    @property
+    def is_partial(self):
+        return not self.available and self.status_message == self.PARTIAL_MESSAGE
+
     source = models.CharField(max_length=80, unique=True)
     available = models.BooleanField(default=False)
     status_message = models.CharField(max_length=300, blank=True)

@@ -189,3 +189,64 @@ class ScheduleViewIntegrationTests(TestCase):
         self.assertEqual(schedule["next_at"], last_started_at + timedelta(minutes=90))
         self.assertContains(changed_dashboard, schedule["next_at"].strftime("%H:%M"))
         self.assertContains(changed_admin, schedule["next_at"].strftime("%H:%M"))
+
+
+class BeatScheduleTests(TestCase):
+    def setUp(self):
+        from .schedules import DatabaseRefreshInterval
+        self.now = timezone.make_aware(datetime(2026, 12, 21, 16, 15))
+        self.beat = DatabaseRefreshInterval(nowfun=lambda: self.now)
+        AutomaticSearchSchedule.objects.create(pk=1, enabled=False)
+        OperationalParameter.objects.create(key=REFRESH_INTERVAL_KEY, value=120)
+
+    def test_restart_does_not_shift_deadline(self):
+        restart = self.now - timedelta(minutes=10)
+        for seconds in [1, 30, 60, 90, 600, 3600, 7200]:
+            record_periodic_refresh_start(started_at=self.now-timedelta(seconds=7200-seconds))
+            state = self.beat.is_due(restart)
+            self.assertFalse(state.is_due)
+            self.assertEqual(state.next, min(60, seconds))
+            self.assertEqual(next_periodic_refresh_schedule(now=self.now)["next_at"],
+                             self.now+timedelta(seconds=seconds))
+        record_periodic_refresh_start(started_at=self.now-timedelta(hours=2))
+        self.assertTrue(self.beat.is_due(restart).is_due)
+        self.assertFalse(self.beat.is_due(self.now).is_due)
+        self.assertIsNotNone(claim_periodic_refresh_start(started_at=self.now))
+        self.assertIsNone(claim_periodic_refresh_start(started_at=self.now))
+        self.assertFalse(self.beat.is_due(restart).is_due)
+
+    def test_no_record_pause_quiet_and_recovery(self):
+        anchor = self.now-timedelta(hours=3)
+        self.assertTrue(self.beat.is_due(anchor).is_due)
+        record_periodic_refresh_start(started_at=anchor)
+        flag = OperationalParameter.objects.create(key=PROCESSING_PAUSED_KEY, value=1)
+        self.assertFalse(self.beat.is_due(anchor).is_due)
+        flag.delete()
+        AutomaticSearchSchedule.objects.update(enabled=True, starts_at=time(0), ends_at=time(23, 59))
+        self.assertFalse(self.beat.is_due(anchor).is_due)
+        AutomaticSearchSchedule.objects.update(enabled=False)
+        self.assertTrue(self.beat.is_due(anchor).is_due)
+
+    def test_real_celery_heap_does_not_block_recovery_between_searches(self):
+        from celery import Celery
+        from celery.beat import ScheduleEntry
+        from celery.schedules import schedule
+        from unittest.mock import Mock
+        from .beat import RefreshScheduler
+
+        app = Celery("synthetic", broker="memory://", set_as_current=False)
+        scheduler = RefreshScheduler(app=app, lazy=True)
+        scheduler._store = {"entries": {}}
+        scheduler.apply_entry = Mock()
+        record_periodic_refresh_start(started_at=self.now)
+        for name, timer in [("search", self.beat), ("recovery", schedule(
+                run_every=timedelta(seconds=70), nowfun=lambda: self.now, app=app))]:
+            scheduler.schedule[name] = ScheduleEntry(
+                name=name, task=name, schedule=timer, last_run_at=self.now, app=app,
+            )
+        scheduler.tick()
+        for _ in range(5):
+            self.now += timedelta(seconds=70)
+            scheduler.tick()
+        self.assertEqual([call.args[0].name for call in scheduler.apply_entry.call_args_list],
+                         ["recovery"] * 5)

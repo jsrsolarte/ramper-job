@@ -226,3 +226,27 @@ class BeatScheduleTests(TestCase):
         self.assertFalse(self.beat.is_due(anchor).is_due)
         AutomaticSearchSchedule.objects.update(enabled=False)
         self.assertTrue(self.beat.is_due(anchor).is_due)
+
+    def test_real_celery_heap_does_not_block_recovery_between_searches(self):
+        from celery import Celery
+        from celery.beat import ScheduleEntry
+        from celery.schedules import schedule
+        from unittest.mock import Mock
+        from .beat import RefreshScheduler
+
+        app = Celery("synthetic", broker="memory://", set_as_current=False)
+        scheduler = RefreshScheduler(app=app, lazy=True)
+        scheduler._store = {"entries": {}}
+        scheduler.apply_entry = Mock()
+        record_periodic_refresh_start(started_at=self.now)
+        for name, timer in [("search", self.beat), ("recovery", schedule(
+                run_every=timedelta(seconds=70), nowfun=lambda: self.now, app=app))]:
+            scheduler.schedule[name] = ScheduleEntry(
+                name=name, task=name, schedule=timer, last_run_at=self.now, app=app,
+            )
+        scheduler.tick()
+        for _ in range(5):
+            self.now += timedelta(seconds=70)
+            scheduler.tick()
+        self.assertEqual([call.args[0].name for call in scheduler.apply_entry.call_args_list],
+                         ["recovery"] * 5)

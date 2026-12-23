@@ -1,5 +1,11 @@
 # Tasks
 
+## Alcance pendiente en 1.11.5
+
+ProfileForm ya exige una frase de dos palabras y una ubicación incluso con remoto. Existen casos de accesibilidad y perfiles incompletos. Validar el recorrido, la pausa y la compatibilidad de históricos junto con la modalidad, sin volver a implantar los validadores.
+
+Verificar primero las partes ya cubiertas en profiles/forms.py y profiles/tests/test_profiles.py. Cerrar cada tarea con evidencia de todos sus casos.
+
 ## 1. Validación de criterios
 
 - [ ] 1.0 Revisar la spec principal de `preferencias-busqueda-perfil` tras integrar `corregir-modalidad-trabajo-remoto`; reconciliar ambas deltas sin sobrescribir requisitos y comprobar su aplicación conjunta.

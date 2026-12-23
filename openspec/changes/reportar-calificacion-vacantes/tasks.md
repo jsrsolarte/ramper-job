@@ -1,5 +1,11 @@
 # Tasks
 
+## Alcance pendiente en 1.11.5
+
+Ya existen reporte, formulario y eventos de revisión. Pendientes privacidad, concurrencia, eliminación y revisión humana documentada. Conservar la referencia al análisis original y separar reportes voluntarios de muestras del seguimiento.
+
+Verificar primero las partes ya cubiertas en dashboard/models.py y dashboard/forms.py. Cerrar cada tarea con evidencia de todos sus casos.
+
 ## 1. Datos y permisos
 
 - [ ] 1.1 Revisar dependencias con calidad de fichas y versiones de rúbrica; definir representación compatible con puntuaciones provisionales.

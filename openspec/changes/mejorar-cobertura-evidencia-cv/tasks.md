@@ -1,5 +1,11 @@
 # Tasks
 
+## Alcance pendiente en 1.11.5
+
+El extractor v3 ya fragmenta, valida y vincula evidencia a la revisión. Hay pruebas de tablas, límites y hechos tardíos. Falta medir cobertura y coste con corpus sintético etiquetado y verificar los casos incompletos. Una contradicción con un hecho presente exige revisar la puntuación, no repetir por defecto la extracción.
+
+Verificar primero las partes ya cubiertas en matching/evidence.py y matching/tests/test_evidence.py. Cerrar cada tarea con evidencia de todos sus casos.
+
 ## 1. Cobertura de extracción
 
 - [ ] 1.1 Preparar corpus sintético con CV largo, información al final, tablas, credenciales, fechas y extracción vacía; medir y documentar los límites actuales sin usar CV reales.

@@ -2,6 +2,10 @@
 
 ## Context
 
+ProfileForm ya exige una frase de dos palabras y una ubicación incluso con remoto. Existen casos de accesibilidad y perfiles incompletos. Validar el recorrido, la pausa y la compatibilidad de históricos junto con la modalidad, sin volver a implantar los validadores.
+
+### Antecedentes previos a la 1.11.5
+
 `ProfileForm` normaliza listas de frases y ubicaciones, elimina vacíos y duplicados sin distinguir mayúsculas, y actualmente permite ambas listas vacías. El guardado válido crea una revisión cuando cambian preferencias o CV y encola trabajo tras la transacción. El recorrido obligatorio permite guardar y mostrar errores sin avanzar el paso.
 
 ## Goals / Non-Goals

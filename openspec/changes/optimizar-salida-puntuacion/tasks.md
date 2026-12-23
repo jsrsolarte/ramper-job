@@ -1,5 +1,11 @@
 # Tasks
 
+## Alcance pendiente en 1.11.5
+
+Puntuación y extracción tienen presupuestos independientes de 4096. Conservarlos. Para cerrar 2.3 localizar una comparación sintética reproducible de truncamiento, validación y calidad por etapa e imagen. La presencia del límite no acredita esa prueba.
+
+Verificar primero las partes ya cubiertas en matching/client.py y matching/tests/test_client.py. Cerrar cada tarea con evidencia de todos sus casos.
+
 ## 1. Puntuación y configuración
 
 - [x] 1.1 Solicitar 4.096 tokens solo para puntuación, incluidas sus reparaciones y fallback.

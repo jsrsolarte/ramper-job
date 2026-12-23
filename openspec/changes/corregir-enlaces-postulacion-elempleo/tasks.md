@@ -1,5 +1,11 @@
 # Tasks
 
+## Alcance pendiente en 1.11.5
+
+La preparación del enlace tiene pruebas de parámetros, fragmentos y otros dominios. Sigue pendiente verificar retorno tras autenticación con una sesión autorizada. No enviar postulaciones.
+
+Verificar primero las partes ya cubiertas en dashboard/tests/test_vacancy_links.py. Cerrar cada tarea con evidencia de todos sus casos.
+
 ## 1. Implementación
 
 - [x] 1.1 Inventariar las vistas y plantillas que abren publicaciones originales y confirmar la compatibilidad con los cambios activos.

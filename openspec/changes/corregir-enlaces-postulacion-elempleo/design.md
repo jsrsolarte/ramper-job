@@ -2,6 +2,10 @@
 
 ## Context
 
+La preparación del enlace tiene pruebas de parámetros, fragmentos y otros dominios. Sigue pendiente verificar retorno tras autenticación con una sesión autorizada. No enviar postulaciones.
+
+### Antecedentes previos a la 1.11.5
+
 En la captura recibida, la URL de retorno terminaba en `1886807960&auxParams...` antes del primer `?`, lo que produjo HTTP 404. La URL canónica sola respondió HTTP 200. Una consulta sintética al formulario de inicio de sesión mostró que, cuando la URL previa incluye `?origen=ramper`, los parámetros auxiliares quedan en la consulta. Esto demuestra la construcción del retorno, pero no prueba el inicio de sesión ni la postulación de extremo a extremo.
 
 ## Goals / Non-Goals

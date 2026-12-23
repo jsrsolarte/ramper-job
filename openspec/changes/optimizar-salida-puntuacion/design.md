@@ -2,7 +2,11 @@
 
 ## Context
 
-La puntuación recibe una rúbrica de cinco criterios y debe preservar todos los requisitos explícitos obligatorios. El modelo puede emplear tokens de salida en razonamiento y la longitud final no se conoce cuando ocurre un truncamiento.
+Puntuación y extracción tienen presupuestos independientes de 4096. Conservarlos. Para cerrar 2.3 localizar una comparación sintética reproducible de truncamiento, validación y calidad por etapa e imagen. La presencia del límite no acredita esa prueba.
+
+### Antecedentes previos a la 1.11.5
+
+La puntuación recibía originalmente una rúbrica de cinco criterios y debe preservar todos los requisitos explícitos obligatorios. El modelo puede emplear tokens de salida en razonamiento y la longitud final no se conoce cuando ocurre un truncamiento.
 
 ## Goals / Non-Goals
 

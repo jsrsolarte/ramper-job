@@ -2,6 +2,10 @@
 
 ## Context
 
+Ya existen reporte, formulario y eventos de revisión. Pendientes privacidad, concurrencia, eliminación y revisión humana documentada. Conservar la referencia al análisis original y separar reportes voluntarios de muestras del seguimiento.
+
+### Antecedentes previos a la 1.11.5
+
 La puntuación y la ficha pueden no reflejar correctamente el cargo o el perfil, como ocurrió en el ejemplo de César. `calidad-fichas-alineacion-cargo` propone mejorar extracción y rúbrica; este cambio recopila desacuerdos y permite revisarlos sin depender de una versión concreta de esa mejora.
 
 ## Goals / Non-Goals

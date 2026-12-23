@@ -1,49 +1,5 @@
 # Spec Delta
 
-## MODIFIED Requirements
-
-### Requirement: Evaluación con una rúbrica fija y versionada
-El sistema SHALL enviar al modelo una rúbrica común y versionada, y exigir una evaluación por criterio con puntaje de precisión definida en la rúbrica, estado de evidencia y soporte basado en el CV y la vacante. La rúbrica SHALL dar mayor peso al ajuste del cargo y nivel buscados que al criterio individual de competencias.
-
-#### Scenario: Se evalúa una vacante elegible
-- **WHEN** el sistema solicita un análisis de compatibilidad
-- **THEN** envía la misma versión vigente de la rúbrica para todos los perfiles y vacantes analizados con esa configuración
-
-#### Scenario: Se evalúa una habilidad o experiencia requerida
-- **WHEN** el modelo evalúa los criterios de la rúbrica
-- **THEN** asigna puntos con precisión de 0,05 dentro de estos máximos: 2 para afinidad del cargo y nivel, 1,5 para competencias y habilidades, 0,75 para experiencia relevante, 0,5 para educación requerida y 0,25 para otros criterios explícitos, excluyendo ubicación y modalidad
-
-#### Scenario: Criterio no requerido o no aplicable
-- **WHEN** la vacante no establece un requisito educativo ni existe otro criterio explícito del perfil que corresponda evaluar
-- **THEN** el criterio aplicable recibe su máximo de puntos y queda marcado como `no_aplica`
-
-#### Scenario: Falta evidencia en el CV
-- **WHEN** el CV revisado proporciona evidencia suficiente para concluir que no aporta soporte para un criterio aplicable
-- **THEN** el criterio recibe cero puntos, queda marcado como `sin_evidencia` y el sistema distingue esa ausencia de una contradicción explícita
-
-#### Scenario: Evidencia contradice un requisito
-- **WHEN** la evidencia disponible contradice un criterio aplicable
-- **THEN** el criterio recibe cero puntos y queda marcado como `contradicho` con evidencia que sustente la contradicción
-
-#### Scenario: Ubicación ya validada
-- **WHEN** el sistema calcula compatibilidad para una vacante que superó la elegibilidad de ubicación o modalidad
-- **THEN** no añade ni resta puntos por ubicación o modalidad en la rúbrica
-
-### Requirement: Puntaje final calculado por el sistema
-El sistema SHALL calcular el puntaje final como la suma de los puntos por criterio menos las deducciones críticas configuradas, limitado al intervalo de 0 a 5, redondeado al medio punto más cercano, con empates hacia arriba. Si la información esencial es insuficiente para valorar funciones y afinidad, SHALL asignar en cambio 3 estrellas provisionales con la explicación correspondiente.
-
-#### Scenario: Suma válida
-- **WHEN** el modelo devuelve puntajes válidos dentro de los límites de cada criterio y hay información esencial suficiente
-- **THEN** el puntaje guardado es la suma de los criterios menos las deducciones y se encuentra entre 0 y 5 en incrementos de 0,5
-
-#### Scenario: Desglose inválido
-- **WHEN** el modelo omite un criterio, devuelve puntos fuera de sus límites o un estado no admitido
-- **THEN** el sistema rechaza el análisis como inválido y no guarda un puntaje parcial
-
-#### Scenario: Puntaje o deducción inválidos
-- **WHEN** un puntaje o deducción tiene una precisión no admitida o excede los límites versionados
-- **THEN** el sistema rechaza el análisis y no guarda un puntaje parcial
-
 ## ADDED Requirements
 
 ### Requirement: Enviar al modelo solo datos pertinentes de la oferta
@@ -102,15 +58,15 @@ El sistema SHALL comparar los requisitos lingüísticos obligatorios de la ofert
 - **WHEN** el perfil no indica nivel de idioma o la evidencia está incompleta o desactualizada
 - **THEN** el sistema conserva evidencia de que el idioma debe verificarse, no afirma que la persona incumpla y no reduce la puntuación ni aplica deducción por ese dato desconocido
 
-### Requirement: Calibrar con ejemplos revisados de César y casos diversos
-El sistema SHALL permitir evaluar los pesos propuestos con una muestra autorizada y minimizada de vacantes reales de César, complementada con ejemplos sintéticos o de otros perfiles autorizados, etiquetas revisadas por una persona y una muestra de evaluación separada.
+### Requirement: Calibrar con casos sintéticos diversos y revisados
+El sistema SHALL permitir evaluar la rúbrica 4 vigente con ejemplos exclusivamente sintéticos, etiquetas revisadas por una persona y una muestra de evaluación separada.
 
 #### Scenario: Una IA propone etiquetas de calibración
 - **WHEN** un modelo propone la afinidad o penalización esperadas de un ejemplo
 - **THEN** conserva su justificación y la etiqueta queda provisional hasta su revisión humana; no se presume correcta por la capacidad del modelo
 
 ### Requirement: Asignar tres estrellas cuando la información esencial sea insuficiente
-El sistema SHALL distinguir la ausencia demostrada de evidencia de la imposibilidad de evaluar por ficha o extracción incompleta. Si falta información esencial para valorar funciones y afinidad, SHALL asignar exactamente 3 estrellas provisionales, registrar que la información es insuficiente y explicar qué falta. SHALL aplicar los filtros y el umbral de descarte habituales a esa puntuación y SHALL NOT inventar evidencia para justificarla.
+El sistema SHALL distinguir la ausencia demostrada de evidencia de la imposibilidad de evaluar por ficha o extracción incompleta. Si falta información esencial para valorar funciones y afinidad, SHALL asignar exactamente 3 estrellas provisionales, registrar que la información es insuficiente y explicar qué falta. SHALL distinguir la provisional al filtrar y excluirla del descarte automático por puntuación y SHALL NOT inventar evidencia para justificarla.
 
 #### Scenario: La ficha carece de funciones verificables
 - **WHEN** la descripción no aporta información suficiente para valorar las funciones y no puede recuperarse de la fuente con confianza
@@ -118,7 +74,7 @@ El sistema SHALL distinguir la ausencia demostrada de evidencia de la imposibili
 
 #### Scenario: Filtrar o descartar una puntuación provisional
 - **WHEN** una vacante tiene 3 estrellas provisionales
-- **THEN** participa en el filtro exacto de 3 estrellas y en el umbral de descarte como cualquier otra vacante de 3 estrellas
+- **THEN** se identifica como provisional y no se descarta por estar bajo el umbral
 
 #### Scenario: Solo se desconoce un idioma
 - **WHEN** el nivel de idioma es desconocido pero existe suficiente información para evaluar los demás criterios

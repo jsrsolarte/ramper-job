@@ -2,6 +2,8 @@
 
 ## Why
 
+### Antecedente de la propuesta original
+
 Se observó un caso en que una oferta de auxiliar administrativo recibió una puntuación alta frente a preferencias expresas por cargos directivos y de logística. La ficha extraída mezcló requisitos con reseñas y una valoración como ubicación; además, la rúbrica vigente puede premiar el cumplimiento de mínimos sin reflejar suficientemente la diferencia de cargo y responsabilidad.
 
 ## What Changes
@@ -32,3 +34,9 @@ Conectores, datos normalizados, cliente de IA, rúbrica, validadores, seguimient
 ## Prioridad y dependencias
 
 Prioridad alta: afecta la confianza en recomendaciones. Coordinar con `corregir-modalidad-trabajo-remoto`, que define precedencia y elegibilidad de modalidad y ubicación; conservar sus reglas y no sustituirlas por una puntuación. Coordinar con `mejorar-cobertura-evidencia-cv` para no inferir ausencia por evidencia incompleta y con `minimos-criterios-perfil` para no inventar preferencias. La revisión de enlaces de El Empleo es independiente. Verificar estado de estas changes antes de aplicar y reconciliar deltas compartidas.
+
+## Revisión de la 1.11.5 · P1
+
+La rúbrica 4 ya distingue siete criterios y aplica límites. Conservar pesos, escala, prompt y rutas. Verificar contradicciones de idioma y competencias, brechas repetidas y cobertura de campos por fuente. Cualquier segunda evaluación será un experimento sintético independiente del seguimiento.
+
+Referencias en matching/role_scope.py, matching/calibration.py y matching/tests/test_review_1113.py.

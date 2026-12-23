@@ -2,6 +2,8 @@
 
 ## Why
 
+### Antecedente de la propuesta original
+
 Las personas pueden detectar calificaciones poco útiles o errores en las fichas que no se reflejan en las estadísticas de análisis. Un mecanismo de reporte permite revisar ejemplos reales y afinar la evaluación con evidencia.
 
 ## What Changes
@@ -28,3 +30,9 @@ Afecta dashboard, permisos, persistencia, migraciones, administración y pruebas
 ## Prioridad y dependencias
 
 Prioridad alta para recopilar ejemplos; coordinar con `calidad-fichas-alineacion-cargo` para soportar tanto puntuaciones normales como provisionales y conservar la versión de rúbrica. No depende de completar su implementación para empezar a registrar reportes de análisis existentes. Revisar también las changes de evidencia de CV y de enlaces si modifican las vistas afectadas.
+
+## Revisión de la 1.11.5 · P1
+
+Ya existen reporte, formulario y eventos de revisión. Pendientes privacidad, concurrencia, eliminación y revisión humana documentada. Conservar la referencia al análisis original y separar reportes voluntarios de muestras del seguimiento.
+
+Referencias en dashboard/models.py y dashboard/forms.py.

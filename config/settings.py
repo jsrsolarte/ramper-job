@@ -142,6 +142,9 @@ from operations.schedules import DatabaseRefreshInterval
 from celery.schedules import crontab
 
 CELERY_TASK_ROUTES = {
+    "operations.quality_watch": {"queue": "matching_v2"},
+    "operations.reconcile_account": {"queue": "matching_v2"},
+    "operations.recover_reactivations": {"queue": "matching_v2"},
     "dashboard.tasks.discard_stale_recommendations": {"queue": "matching_v2"},
     "dashboard.tasks.archive_inactive_follow_ups": {"queue": "matching_v2"},
     "dashboard.tasks.send_daily_recommendation_summaries": {"queue": "matching_v2"},
@@ -160,7 +163,17 @@ CELERY_TASK_ROUTES = {
     "matching.tasks.retry_failed_organizations": {"queue": "matching_v2"},
     "matching.tasks.reconcile_organizations": {"queue": "matching_v2"},
 }
+QUALITY_ENABLED = env_bool("QUALITY_ENABLED", False)
 CELERY_BEAT_SCHEDULE = {
+    "recover-reactivations": {
+        "task": "operations.recover_reactivations", "schedule": 300,
+    },
+    "quality-watch": {
+        "task": "operations.quality_watch", "schedule": crontab(minute="5,15,25,35,45,55"),
+    },
+    "quality-close": {
+        "task": "operations.quality_watch", "schedule": crontab(hour=8, minute=0),
+    },
     "discard-stale-recommendations": {
         "task": "dashboard.tasks.discard_stale_recommendations",
         "schedule": crontab(hour=3, minute=0),

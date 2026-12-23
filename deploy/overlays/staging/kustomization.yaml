@@ -11,6 +11,9 @@ patches:
       kind: ConfigMap
       name: ramper-job-config
     patch: |-
+      - op: add
+        path: /data/QUALITY_ENABLED
+        value: "true"
       - op: replace
         path: /data/APP_VERSION
         value: 1.5.2

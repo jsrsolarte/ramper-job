@@ -2,6 +2,10 @@
 
 ## Context
 
+Ya se distingue la sede de la cobertura remota y se avisa cuando falta confirmación. Verificar los tres conectores y todas las consultas con perfiles históricos. Preservar la selección remota y exigir ubicación en nuevos guardados junto con minimos-criterios-perfil.
+
+### Antecedentes previos a la 1.11.5
+
 `profiles/locations.py` devuelve directamente `remote_ok` cuando `details.modality` normalizada es «remoto» o «teletrabajo», sin considerar restricciones de ubicación. Esa función se reutiliza para ingesta, análisis, recuperación, dashboard y notificaciones. Magneto guarda «Remoto» como ubicación de tarjeta y su ficha no devuelve modalidad. Las fuentes realizan consultas sin ciudad si se acepta remoto, pero eso no prueba que sus resultados sean remotos ni dónde se permite trabajar.
 
 ## Goals / Non-Goals

@@ -2,6 +2,10 @@
 
 ## Context
 
+El extractor v3 ya fragmenta, valida y vincula evidencia a la revisión. Hay pruebas de tablas, límites y hechos tardíos. Falta medir cobertura y coste con corpus sintético etiquetado y verificar los casos incompletos. Una contradicción con un hecho presente exige revisar la puntuación, no repetir por defecto la extracción.
+
+### Antecedentes previos a la 1.11.5
+
 La extracción actual limita el texto a 30.000 caracteres y acepta hasta 80 hechos por respuesta. El selector ordena por solapamiento léxico, toma hasta ocho hechos por criterio y amplía solo si encuentra menos de dos. Los validadores comprueban trazabilidad, pero no demuestran que todos los hechos laborales fueron extraídos. La representación y términos se vinculan a revisión y versión, y análisis completados se reutilizan.
 
 ## Goals / Non-Goals

@@ -93,6 +93,7 @@ def admin_center(request):
                 )
         return redirect("operations:admin_center")
     return render(request, "operations/admin_center.html", {
+        "quality_enabled": settings.QUALITY_ENABLED,
         "applicant_count": get_user_model().objects.filter(is_superuser=False, is_staff=False).count(),
         "processing_paused": processing_is_paused(),
         "automatic_refresh_schedule": next_periodic_refresh_schedule(),
@@ -450,12 +451,13 @@ def create_user(request):
 
 
 @platform_admin_required
+@transaction.atomic
 def toggle_user(request, user_id):
     if request.method != "POST":
         return redirect("operations:users")
     User = get_user_model()
     applicant = get_object_or_404(
-        User.objects.filter(is_superuser=False, is_staff=False), pk=user_id,
+        User.objects.select_for_update().filter(is_superuser=False, is_staff=False), pk=user_id,
     )
     active = request.POST.get("active")
     if active not in {"true", "false"}:
@@ -463,6 +465,9 @@ def toggle_user(request, user_id):
         return redirect("operations:users")
     new_state = active == "true"
     if applicant.is_active != new_state:
+        from .reactivation import record_transition
+
+        record_transition(applicant, new_state)
         applicant.is_active = new_state
         applicant.save(update_fields=("is_active",))
         if new_state:

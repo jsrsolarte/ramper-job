@@ -1,5 +1,11 @@
 # Tasks
 
+## Alcance pendiente en 1.11.5
+
+Ya se distingue la sede de la cobertura remota y se avisa cuando falta confirmación. Verificar los tres conectores y todas las consultas con perfiles históricos. Preservar la selección remota y exigir ubicación en nuevos guardados junto con minimos-criterios-perfil.
+
+Verificar primero las partes ya cubiertas en profiles/locations.py, profiles/tests/test_locations.py y dashboard/tests/test_dashboard.py. Cerrar cada tarea con evidencia de todos sus casos.
+
 ## 1. Señales de modalidad y cobertura
 
 - [ ] 1.1 Identificar y documentar en fixtures sintéticos señales comprobables de modalidad, sede y zonas permitidas por fuente y carga manual; verificar que no se infiera cobertura desde la ciudad de consulta o una sede ambigua.

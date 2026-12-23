@@ -127,7 +127,7 @@ def release_analysis(analysis_id, *, error_message="", update_dispatch=False):
     ).update(**values)
 
 
-def reconcile_pending_analyses(batch_size=None):
+def reconcile_pending_analyses(batch_size=None, *, scope=None):
     """Requeue stale eligible work and expire discoveries past their deadline."""
     now = timezone.now()
     batch_size = max(1, int(batch_size or settings.ANALYSIS_RECOVERY_BATCH_SIZE))
@@ -144,7 +144,7 @@ def reconcile_pending_analyses(batch_size=None):
         status=VacancyAnalysis.Status.COMPLETED,
     )
     candidates = list(
-        VacancyAnalysis.objects.filter(
+        VacancyAnalysis.objects.filter(**(scope or {})).filter(
             status__in=[VacancyAnalysis.Status.PENDING, VacancyAnalysis.Status.FAILED],
             profile_revision__version=F("profile__revision_number"),
             profile__owner__is_active=True,

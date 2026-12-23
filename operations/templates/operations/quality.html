@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}Salud y calidad · Administración{% endblock %}
+{% block content %}
+<section class="page-heading">
+ <p class="eyebrow"><a href="{% url 'operations:admin_center' %}">Administración</a> · Bogotá</p>
+ <h1>Salud y calidad</h1>
+ <p class="muted">Búsquedas automáticas por día de inicio. Cierre a las 08:00 del día siguiente.</p>
+ {% if last %}<p>Último corte disponible del {{ last.day|date:"d M Y" }}, calculado hace {{ last.updated|timesince }}.</p>{% endif %}
+</section>
+<form method="get" class="admin-period-form">
+ <label>Hasta <input type="date" name="day" value="{{ end|date:'Y-m-d' }}" required></label>
+ <label>Periodo <select name="span"><option value="1">Un día</option><option value="7"{% if span == 7 %} selected{% endif %}>Siete días</option></select></label>
+ <button class="button button-secondary">Consultar</button>
+</form>
+<p>Disponibilidad de cortes · {{ coverage }} de {{ span }} días</p>
+{% for report in reports %}
+<p><a href="?day={{ report.day|date:'Y-m-d' }}">{{ report.day|date:"d M" }}</a> ·
+{% if report.failed_at %}<strong>Falló la actualización</strong>{% elif report.partial %}Parcial{% else %}Cerrado{% endif %}
+{% if report.updated %} · revisión {{ report.revision }} · {{ report.metrics.totals.new }} nuevos · {{ report.metrics.states.definitiva|default:0 }} definitivos · {{ report.metrics.states.provisional|default:0 }} provisionales{% endif %}</p>
+{% endfor %}
+{% if coverage %}
+<div class="global-statistics-grid">
+ <section class="admin-panel"><h2>Actividad</h2>
+ {% for label,n in cards %}<p>{{ label }} · <strong>{{ n }}</strong></p>{% endfor %}
+ <p class="muted">Las ventanas son estimaciones observadas. Los días incompletos no permiten asegurar cuántos ciclos faltaron.</p></section>
+ <section class="admin-panel"><h2>Estrellas definitivas</h2>
+ {% for score,n in stars %}<p>{{ score|floatformat:1 }} ★ <meter min="0" max="{{ maximum }}" value="{{ n }}"></meter> {{ n }}</p>{% endfor %}
+ <p class="muted">El umbral histórico mide afinidad al calificar. Las decisiones posteriores pueden cambiar el panel.</p></section>
+</div>
+<section class="admin-panel"><h2>Tiempos en segundos</h2>
+<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>Etapa</th><th>Casos</th><th>Media</th><th>Mediana</th><th>P95</th><th>Máximo</th><th>Sin dato</th></tr></thead><tbody>
+{% for label,v,missing in timings %}<tr><th>{{ label }}</th>{% if v %}<td>{{ v.n }}</td><td>{{ v.average }}</td><td>{{ v.median }}</td><td>{{ v.p95 }}</td><td>{{ v.maximum }}</td>{% else %}<td colspan="5">Sin datos</td>{% endif %}<td>{{ missing }}</td></tr>{% endfor %}
+</tbody></table></div></section>
+<div class="global-statistics-grid">
+{% for label,items in sections %}
+<section class="admin-panel" style="overflow-wrap:anywhere"><h2>{{ label }}</h2>
+{% for key,n in items %}<p>{{ key }} · <strong>{{ n }}</strong></p>{% empty %}Sin registros{% endfor %}</section>
+{% endfor %}
+</div>
+<section class="admin-panel" style="overflow-wrap:anywhere"><h2>Puntuación · respuestas válidas por intento</h2>
+{% for key,n,total in routes %}<p>{{ key }} · <strong>{{ n }} / {{ total }}</strong></p>{% empty %}Sin llamadas vinculadas{% endfor %}</section>
+<section class="admin-panel" style="overflow-wrap:anywhere"><h2>Por versión, imagen y configuración</h2>
+{% for group,n,valid,high,known,latency in versions %}
+<p><strong>{{ group }}</strong><br>{{ valid }} definitivos de {{ n }} nuevos ·
+{% if known %}{{ high }} de {{ known }} alcanzan el umbral{% else %}Umbral sin datos{% endif %}
+{% if latency %} · mediana {{ latency.median }} s · p95 {{ latency.p95 }} s{% endif %}</p>
+{% empty %}Sin resultados{% endfor %}
+</section>
+<section class="admin-panel"><h2>Revisión humana</h2>
+<p>Selección dirigida de hasta seis casos diarios. Una brecha errónea solo cambia la decisión si cruza el umbral. No extrapoles esta muestra al total.</p>
+{% for key,n in reviews %}<p>{{ key }} · {{ n }}</p>{% endfor %}
+{% for s in samples %}
+<details><summary>{{ s.analysis.score_stars }} ★ · {{ s.analysis.vacancy.title }} · {{ s.verdict|default:"Sin revisar" }}</summary>
+<p>Umbral {{ s.analysis.score_breakdown.decision_threshold|default_if_none:"desconocido" }} · {{ s.group }}</p>
+{% if s.outdated %}<p>La ficha fue reconfirmada o cambió. Evidencia insuficiente para confirmar la decisión.</p>{% endif %}
+<p>{{ s.analysis.vacancy.description|truncatechars:4500 }}</p>
+<p>Razones · {{ s.analysis.reasons|join:" · " }}</p><p>Brechas · {{ s.analysis.gaps|join:" · " }}</p>
+{% for key,criterion in s.analysis.score_breakdown.items %}{% if criterion.evidence %}<p>{{ key }} · {{ criterion.score }} · {{ criterion.evidence }}</p>{% endif %}{% endfor %}
+<form method="post" class="admin-period-form">{% csrf_token %}<input type="hidden" name="sample" value="{{ s.pk }}">
+<label>Señal <select name="signal">{% for v in signals %}<option{% if s.signal == v %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+<label>Dictamen <select name="verdict" required><option value="">Elige</option>{% for v in verdicts %}<option{% if s.verdict == v %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></label>
+<button class="button button-secondary">Guardar revisión</button></form></details>
+{% empty %}Sin casos para revisar.{% endfor %}
+</section>
+{% else %}<section class="admin-panel">No hay cortes publicados para el periodo seleccionado.</section>{% endif %}
+{% endblock %}

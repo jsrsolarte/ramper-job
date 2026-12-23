@@ -2,6 +2,8 @@
 
 ## Why
 
+### Antecedente de la propuesta original
+
 La selección actual usa coincidencias de palabras y puede omitir hechos relevantes incluso cuando encuentra dos coincidencias superficiales. La extracción compacta también puede perder hechos; el texto del CV se limita a 30.000 caracteres. Repetir la selección no demuestra que un requisito esté ausente del CV.
 
 ## What Changes
@@ -28,3 +30,9 @@ Lectura del CV, extracción y selección de evidencia, análisis y pruebas. Podr
 ## Prioridad y dependencias
 
 Prioridad alta: afecta la calidad de cada evaluación. No tiene prerrequisitos entre las changes activas de perfil y remoto; debe integrarse respetando sus reglas de elegibilidad. Depende de los contratos vigentes de `evidencia-cv-reutilizable`, `compatibilidad-vacantes` y `recuperacion-trabajos-analisis`, incluida su política de vencimiento. No se propone una actualización diaria del CV.
+
+## Revisión de la 1.11.5 · P1
+
+El extractor v3 ya fragmenta, valida y vincula evidencia a la revisión. Hay pruebas de tablas, límites y hechos tardíos. Falta medir cobertura y coste con corpus sintético etiquetado y verificar los casos incompletos. Una contradicción con un hecho presente exige revisar la puntuación, no repetir por defecto la extracción.
+
+Referencias en matching/evidence.py y matching/tests/test_evidence.py.

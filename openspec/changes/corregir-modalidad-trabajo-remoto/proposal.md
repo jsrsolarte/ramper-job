@@ -2,6 +2,8 @@
 
 ## Why
 
+### Antecedente de la propuesta original
+
 La modalidad remota describe cómo se realiza el trabajo, pero actualmente puede confundirse con una ubicación o no reconocerse. En Magneto se conserva «Remoto» como ubicación del listado y el extractor de la ficha no devuelve modalidad; el filtro solo reconoce la modalidad en el detalle. Además, cuando reconoce remoto, el filtro actual omite la comparación geográfica.
 
 ## What Changes
@@ -32,3 +34,9 @@ Prioridad propuesta: alta, porque la interpretación puede excluir vacantes comp
 ## Criterio de planificación
 
 Si no se informa desde dónde se puede trabajar, conservar la oportunidad: para perfiles que aceptan remoto, permitir el análisis y la recomendación y señalar que la cobertura geográfica no está confirmada. No afirmar que la vacante permite trabajar desde cualquier lugar. Una restricción explícita incompatible sigue excluyendo la vacante.
+
+## Revisión de la 1.11.5 · P1
+
+Ya se distingue la sede de la cobertura remota y se avisa cuando falta confirmación. Verificar los tres conectores y todas las consultas con perfiles históricos. Preservar la selección remota y exigir ubicación en nuevos guardados junto con minimos-criterios-perfil.
+
+Referencias en profiles/locations.py, profiles/tests/test_locations.py y dashboard/tests/test_dashboard.py.

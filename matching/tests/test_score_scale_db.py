@@ -96,7 +96,9 @@ class StarScoreMigrationTests(__import__('django.test', fromlist=['TransactionTe
 
         executor = MigrationExecutor(connection)
         other_leaves = [node for node in executor.loader.graph.leaf_nodes()
-                        if node[0] not in {'matching', 'jobs', 'dashboard'}]
+                        if node[0] not in {'matching', 'jobs', 'dashboard', 'operations'}]
+        # operations.0020 references matching.0022 and cannot be a target during rollback.
+        other_leaves.append(('operations', '0019_details_reused_count'))
         # jobs.0009 depends on matching.0015, so hold both apps at a compatible
         # pre-score state while testing this single-column migration.
         previous = other_leaves + [
@@ -149,7 +151,8 @@ class StarScoreMigrationTests(__import__('django.test', fromlist=['TransactionTe
 
         executor = MigrationExecutor(connection)
         latest = executor.loader.graph.leaf_nodes()
-        previous = [node for node in latest if node[0] not in {"profiles", "matching", "dashboard"}] + [
+        previous = [node for node in latest if node[0] not in {"profiles", "matching", "dashboard", "operations"}] + [
+            ("operations", "0019_details_reused_count"),
             ("profiles", "0009_recommendation_tracking"),
             ("matching", "0020_http_token_budget"),
             ("dashboard", "0008_vacancyanalysisreportstatusevent"),

@@ -270,3 +270,7 @@ def deactivate_inactive_applicants(inactivity_days=7):
             )
             deactivated += 1
     return {"deactivated_accounts": deactivated, "cutoff": cutoff.isoformat()}
+
+
+from .reactivation import reconcile_account, recover_reactivations  # noqa: E402,F401
+from .quality import quality_watch  # noqa: E402,F401

@@ -13,3 +13,18 @@ def initialize_applicant_activity(sender, instance, created, **kwargs):
             user=instance,
             defaults={"last_authenticated_activity": instance.last_login or instance.date_joined or timezone.now()},
         )
+
+
+from .models import QualityOrigin, RefreshBatch
+
+
+@receiver(post_save, sender=RefreshBatch)
+def record_origin(sender, instance, created, raw=False, **kwargs):
+    import os
+    from django.conf import settings
+
+    if created and not raw and settings.QUALITY_ENABLED and instance.origin == "automatic":
+        QualityOrigin.objects.create(
+            batch=instance, version=os.getenv("APP_VERSION", "")[:80],
+            image=os.getenv("IMAGE_SHA", "")[:160],
+        )

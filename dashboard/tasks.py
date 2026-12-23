@@ -23,6 +23,10 @@ logger = logging.getLogger(__name__)
 
 @shared_task(name="dashboard.tasks.discard_stale_recommendations")
 def discard_stale_recommendations(retention_days=None):
+    return discard_due(retention_days)
+
+
+def discard_due(retention_days=None, *, scope=None):
     """Discard pending recommendations after their profile-specific age reaches the limit."""
     if retention_days is None:
         retention_days = current_auto_discard_days()
@@ -42,7 +46,7 @@ def discard_stale_recommendations(retention_days=None):
         profile_revision__version=F("profile__revision_number"),
         matching_config__rubric_version__in=(3, RUBRIC_VERSION),
     ).order_by("-created_at", "-pk").values("pk")[:1]
-    candidates = VacancyAnalysis.objects.filter(
+    candidates = VacancyAnalysis.objects.filter(**(scope or {})).filter(
         status=VacancyAnalysis.Status.COMPLETED,
         profile_revision__version=F("profile__revision_number"),
         matching_config__rubric_version__in=(3, RUBRIC_VERSION),
@@ -87,7 +91,7 @@ def discard_stale_recommendations(retention_days=None):
             follow_up = VacancyFollowUp.objects.select_for_update().filter(
                 profile=profile, vacancy=analysis.vacancy
             ).first()
-            if follow_up and follow_up.status != VacancyFollowUp.Status.PENDING:
+            if follow_up and (follow_up.archived_at or follow_up.status != VacancyFollowUp.Status.PENDING):
                 continue
 
             pending_since = follow_up.state_changed_at if follow_up else analysis.completed_at

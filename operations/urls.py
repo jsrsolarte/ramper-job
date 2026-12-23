@@ -1,9 +1,10 @@
 from django.urls import path
 
-from . import views
+from . import views, quality_views
 
 app_name = "operations"
 urlpatterns = [
+    path("salud-calidad/", quality_views.health, name="quality"),
     path("", views.admin_center, name="admin_center"),
     path("vacantes/manuales/", views.manual_vacancies, name="manual_vacancies"),
     path("usuarios/", views.users, name="users"),

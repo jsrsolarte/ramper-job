@@ -7,6 +7,14 @@
   <p class="muted">Gestiona accesos y consulta el estado general de la plataforma.</p>
 </section>
 <section class="admin-tools" aria-label="Herramientas administrativas">
+  {% if quality_enabled %}
+  <article class="admin-tool">
+    <p class="eyebrow">Seguimiento diario</p>
+    <h2>Salud y calidad</h2>
+    <p>Compara ciclos, tiempos y proveedores. Revisa decisiones sobre una muestra diaria.</p>
+    <a class="button button-secondary" href="{% url 'operations:quality' %}">Consultar cortes</a>
+  </article>
+  {% endif %}
   <article class="admin-tool">
     <p class="eyebrow">Plataforma</p>
     <h2>Estadísticas globales</h2>

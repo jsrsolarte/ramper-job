@@ -334,3 +334,55 @@ class UserInvitation(models.Model):
     def is_pending(self, *, at=None):
         at = at or timezone.now()
         return self.used_at is None and self.revoked_at is None and self.expires_at > at
+
+
+class Reactivation(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    cursor = models.BigIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    finished_at = models.DateTimeField(null=True, db_index=True)
+    counts = models.JSONField(default=dict)
+
+
+class QualityWindow(models.Model):
+    observed_at = models.DateTimeField(db_index=True)
+    due = models.DateTimeField(null=True)
+    status = models.CharField(max_length=20)
+    interval = models.PositiveIntegerField()
+
+
+class QualityOrigin(models.Model):
+    batch = models.OneToOneField(RefreshBatch, on_delete=models.CASCADE, related_name="quality_origin")
+    version = models.CharField(max_length=80)
+    image = models.CharField(max_length=160)
+
+
+class QualityDay(models.Model):
+    day = models.DateField()
+    formula = models.PositiveIntegerField(default=1)
+    updated = models.DateTimeField(null=True)
+    checked_at = models.DateTimeField(null=True)
+    failed_at = models.DateTimeField(null=True)
+    partial = models.BooleanField(default=True)
+    revision = models.PositiveIntegerField(default=0)
+    metrics = models.JSONField(default=dict)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["day", "formula"], name="quality_day_formula")]
+
+
+class QualityRevision(models.Model):
+    report = models.ForeignKey(QualityDay, on_delete=models.CASCADE)
+    number = models.PositiveIntegerField()
+    published = models.DateTimeField()
+    metrics = models.JSONField()
+
+
+class QualitySample(models.Model):
+    report = models.ForeignKey(QualityDay, on_delete=models.CASCADE, related_name="samples")
+    analysis = models.OneToOneField("matching.VacancyAnalysis", on_delete=models.CASCADE)
+    group = models.CharField(max_length=16)
+    fingerprint = models.CharField(max_length=64)
+    signal = models.CharField(max_length=40, blank=True)
+    verdict = models.CharField(max_length=24, blank=True)
+    reviewed_at = models.DateTimeField(null=True)

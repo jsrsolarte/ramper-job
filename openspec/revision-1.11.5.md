@@ -43,3 +43,7 @@ La recuperación y el descarte periódicos ya existen. Falta el disparo tras rea
 ## P0 · [seguimiento-automatico-calidad](changes/seguimiento-automatico-calidad/proposal.md)
 
 Cierre diario independiente en el Lenovo. Depende de la telemetría de 1.11.5. No habilita IA ni modifica la automatización del Mac. Puede revisarse en paralelo con la reconciliación.
+
+## Seguimiento en la 1.12.0
+
+Las dos propuestas P0 ya tienen implementación y [validación en staging](../docs/validacion-staging-1.12.0.md). El inventario anterior describe el punto de partida. No se han archivado ni promovido.

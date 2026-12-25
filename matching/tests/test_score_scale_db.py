@@ -43,7 +43,12 @@ class GeneratedStarScoreTests(TestCase):
         from matching.tests.test_calibration import perfect
         payload = perfect()
         payload["score_breakdown"]["skills"].update(score=0.25, status="parcial")
-        save_validated_analysis(self.analysis, payload)
+        from matching.audit import verified
+        facts = {"title": "Analista", "description": "Desarrollo de software"}
+        save_validated_analysis(self.analysis, payload, vacancy_facts=facts, profile_evidence=[])
+        self.analysis.refresh_from_db()
+        self.assertTrue(verified(self.analysis.scoring_snapshot))
+        self.assertEqual(self.analysis.scoring_snapshot["vacancy"], facts)
         self.analysis.refresh_from_db()
         self.assertEqual(self.analysis.score, Decimal('4.25'))
         self.assertEqual(self.analysis.score_stars, Decimal('4.5'))

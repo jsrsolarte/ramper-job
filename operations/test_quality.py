@@ -535,3 +535,72 @@ class StagingLoadTests(Synthetic):
             secure = Client(enforce_csrf_checks=True)
             secure.force_login(self.admin)
             self.assertEqual(secure.post(url, {}).status_code, 403)
+
+
+class SnapshotTests(Synthetic):
+    def test_review_after_reconfirmation_and_tampering(self):
+        from matching.audit import capture
+        from operations.quality import changed
+        snap = capture({"title": "Desarrollo", "description": "Aplicaciones Angular"},
+                       [{"statement": "Angular y Scrum", "source_excerpt": "synthetic secret"}],
+                       ["Falta Angular y Jira"])
+        self.assertNotIn("synthetic secret", str(snap))
+        self.assertEqual(snap["signals"], ["angular"])
+        row = self.row(2, self.cycle(), scoring_snapshot=snap)
+        Vacancy.objects.filter(pk=row.vacancy_id).update(
+            description="Nueva ficha", details_confirmed_at=timezone.now()
+        )
+        sample = close_day(self.time.date()).samples.get()
+        self.assertFalse(changed(sample))
+        page = self.client.get(reverse("operations:quality"))
+        self.assertContains(page, "Aplicaciones Angular")
+        self.assertNotContains(page, "Nueva ficha")
+        sample.analysis.scoring_snapshot["vacancy"]["title"] = "Cambio"
+        self.assertTrue(changed(sample))
+
+    def test_cross_day_threshold_and_scope(self):
+        from matching.audit import capture
+        facts = {"title": "Operaciones", "description": "Gestión de inventarios"}
+        snap = capture(facts, [], [])
+        self.row(3, self.cycle(), scoring_snapshot=snap)
+        run = self.cycle(self.time + timedelta(days=1))
+        a = self.row(4, run, scoring_snapshot=snap)
+        self.row(4, run, scoring_snapshot=capture(facts, [{"statement": "SAP"}], []))
+        self.row(4, run, scoring_snapshot=capture(dict(facts, location="Bogotá"), [], []))
+        self.row(4, run, scoring_snapshot=snap, is_provisional=True)
+        for _ in range(2):
+            report = close_day(self.time.date() + timedelta(days=1))
+            self.assertEqual(report.metrics["totals"]["verified"], 3)
+            self.assertEqual(report.metrics["totals"]["inconsistent"], 1)
+            self.assertEqual(report.samples.get(inconsistent=True).analysis_id, a.pk)
+            self.assertEqual(report.revision, 1)
+        self.assertFalse(AIHTTPCall.objects.exists())
+
+    def test_negative_and_substring(self):
+        from matching.audit import contradictions
+        self.assertEqual(contradictions(["Falta Java y SAP"], [{"statement": "JavaScript"}, {"statement":"Sin SAP"}]), [])
+        self.assertEqual(contradictions(["Experiencia en SQL"], [{"statement": "SQL"}]), [])
+
+    def test_228_synthetic_decisions_and_telemetry(self):
+        from matching.audit import capture
+        run = self.cycle()
+        RefreshWorkItem.objects.filter(source_run=run).update(
+            source="magneto_co", source_diagnostics={"events": [
+                dict(phase="titles", location="rionegro", category="timeout"),
+                dict(phase="details", location="bello", category="http_503"),
+            ]}
+        )
+        for n in range(228):
+            snapshot = capture(
+                {"title": f"Analista {n // 2}", "description": "Programar y probar aplicaciones"},
+                [{"statement": "Angular"}], ["Falta Angular"] if n % 3 == 0 else [],
+            )
+            self.row(4 if n % 2 else 2, run, scoring_snapshot=snapshot)
+        report = close_day(self.time.date())
+        self.assertEqual(report.metrics["totals"]["inconsistent"], 228)
+        self.assertEqual(report.metrics["totals"]["contradictions"], 76)
+        self.assertEqual(report.metrics["totals"]["recommended"], 114)
+        self.assertEqual(report.samples.count(), 6)
+        self.assertEqual(close_day(self.time.date()).revision, 1)
+        self.assertContains(self.client.get(reverse("operations:quality")), "details · bello · http_503")
+        self.assertFalse(AIHTTPCall.objects.exists())

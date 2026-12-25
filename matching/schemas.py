@@ -658,6 +658,9 @@ def save_validated_analysis(analysis, payload: dict, *, quality_context=None, va
     }
     analysis.reasons = result["reasons"]
     analysis.gaps = result["gaps"]
+    from .audit import capture
+
+    analysis.scoring_snapshot = capture(vacancy_facts, profile_evidence, analysis.gaps)
     if quality_context is not None:
         analysis.quality_context = quality_context
     analysis.is_provisional = False
@@ -667,7 +670,7 @@ def save_validated_analysis(analysis, payload: dict, *, quality_context=None, va
     analysis.organization_status = analysis.OrganizationStatus.DEFERRED
     analysis.processing_started_at = None
     analysis.save(update_fields=[
-        "score", "score_breakdown", "reasons", "gaps", "error_message", "status",
+        "score", "score_breakdown", "reasons", "gaps", "scoring_snapshot", "error_message", "status",
         "organization_status", "processing_started_at", "completed_at", "updated_at", "is_provisional",
         *( ["quality_context"] if quality_context is not None else [] ),
     ])

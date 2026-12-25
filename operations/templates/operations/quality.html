@@ -47,13 +47,21 @@
 {% empty %}Sin resultados{% endfor %}
 </section>
 <section class="admin-panel"><h2>Revisión humana</h2>
+{% if magneto %}<h3>Incidencias de Magneto por fase y ubicación</h3>
+{% for label,count in magneto %}<p>{{ label }} · {{ count }}</p>{% endfor %}{% endif %}
+<p>Las señales sugieren revisión. Se comparan fichas equivalentes del mismo perfil, configuración, evidencia y umbral del día y los seis anteriores.</p>
 <p>Selección dirigida de hasta seis casos diarios. Una brecha errónea solo cambia la decisión si cruza el umbral. No extrapoles esta muestra al total.</p>
 {% for key,n in reviews %}<p>{{ key }} · {{ n }}</p>{% endfor %}
 {% for s in samples %}
-<details><summary>{{ s.analysis.score_stars }} ★ · {{ s.analysis.vacancy.title }} · {{ s.verdict|default:"Sin revisar" }}</summary>
+<details><summary>{{ s.analysis.score_stars }} ★ · {{ s.historical.title|default:s.analysis.vacancy.title }} · {{ s.verdict|default:"Sin revisar" }}</summary>
 <p>Umbral {{ s.analysis.score_breakdown.decision_threshold|default_if_none:"desconocido" }} · {{ s.group }}</p>
-{% if s.outdated %}<p>La ficha fue reconfirmada o cambió. Evidencia insuficiente para confirmar la decisión.</p>{% endif %}
-<p>{{ s.analysis.vacancy.description|truncatechars:4500 }}</p>
+{% if s.outdated %}<p>La ficha fue reconfirmada o cambió. No se pudo verificar la referencia histórica. Evidencia insuficiente para confirmar la decisión.</p>{% endif %}
+{% if s.inconsistent %}<p>Revisar decisiones distintas para fichas equivalentes.</p>{% endif %}
+{% if s.historical %}
+<p>Ficha evaluada · SHA-256 {{ s.analysis.scoring_snapshot.sha256 }}</p>
+{% if s.analysis.scoring_snapshot.signals %}<p>Posible contradicción · {{ s.analysis.scoring_snapshot.signals|join:", " }}</p>{% endif %}
+{% for key,value in s.historical.items %}{% if key != "quality" %}<p>{{ key }} · {{ value }}</p>{% endif %}{% endfor %}
+{% else %}<p>{{ s.analysis.vacancy.description|truncatechars:4500 }}</p>{% endif %}
 <p>Razones · {{ s.analysis.reasons|join:" · " }}</p><p>Brechas · {{ s.analysis.gaps|join:" · " }}</p>
 {% for key,criterion in s.analysis.score_breakdown.items %}{% if criterion.evidence %}<p>{{ key }} · {{ criterion.score }} · {{ criterion.evidence }}</p>{% endif %}{% endfor %}
 <form method="post" class="admin-period-form">{% csrf_token %}<input type="hidden" name="sample" value="{{ s.pk }}">

@@ -28,6 +28,8 @@ MAGNETO_LOCATION_ROUTES = {
     "bogota": ("bogota-d.c.-bogota-d.c.", "split_term_recency"),
     "bogota d c": ("bogota-d.c.-bogota-d.c.", "split_term_recency"),
     # These municipalities were selected in Magneto's public location picker.
+    "rionegro": ("rionegro-antioquia", "joined_term_recency"),
+    "rionegro antioquia": ("rionegro-antioquia", "joined_term_recency"),
     "bello": ("bello-antioquia", "joined_term_recency"),
     "envigado": ("envigado-antioquia", "joined_term_recency"),
     "itagui": ("itagui-antioquia", "joined_term_recency"),
@@ -75,6 +77,31 @@ class MagnetoConnector:
         self.request_timeout = (5, 20)
         self.max_redirects = 3
         self.status_message = ""
+        self.diagnostics = []
+        self.blocked = False
+
+    def _record(self, phase, location, error):
+        status = getattr(error, "http_status", None)
+        if status in MAGNETO_BLOCK_STATUSES:
+            self.blocked = True
+        if status:
+            category = f"http_{status}"
+        elif isinstance(error, requests.Timeout):
+            category = "timeout"
+        elif isinstance(error, requests.RequestException):
+            category = "network"
+        elif isinstance(error, str):
+            category = error
+        else:
+            category = "source"
+        key = self._normalize(location)
+        if phase == "details" and key not in MAGNETO_LOCATION_ROUTES:
+            key = self._normalize(re.split(r" [-·] |,", location or "")[0])
+        # Never put arbitrary user text, URLs or response bodies into diagnostics.
+        place = key if key in MAGNETO_LOCATION_ROUTES else ("unknown" if key else "any")
+        if phase == "titles" and place == "unknown":
+            place = f"location_{self._location_indices.get(location, 0)}"
+        self.diagnostics.append(dict(phase=phase, location=place, category=category))
 
     def search_url(self, keyword: str, location: str | None = None) -> str:
         """Build a one-page recent query using route forms observed in captures."""
@@ -98,11 +125,14 @@ class MagnetoConnector:
     def fetch_titles(self, keywords, locations=None, *, remote_ok=False):
         """Fetch a single page for each supported term/location combination."""
         self.status_message = ""
+        self.diagnostics = []
+        self.blocked = False
         unique_keywords = list(dict.fromkeys(" ".join(term.split()) for term in keywords if term.strip()))
         if not unique_keywords:
             self.status_message = "El perfil no tiene palabras clave para consultar Magneto."
             return []
         unique_locations = list(dict.fromkeys(" ".join(value.split()) for value in locations or [] if value.strip()))
+        self._location_indices = {loc: i for i, loc in enumerate(unique_locations, 1)}
         queries = [(keyword, location) for keyword in unique_keywords for location in unique_locations]
         if remote_ok or not unique_locations:
             queries.extend((keyword, None) for keyword in unique_keywords)
@@ -115,6 +145,7 @@ class MagnetoConnector:
             try:
                 url = self.search_url(keyword, location)
             except ValueError as exc:
+                self._record("titles", location, "unsupported_route" if slugify(keyword) else "invalid_term")
                 query_errors.append(str(exc))
                 continue
             if requested:
@@ -123,7 +154,8 @@ class MagnetoConnector:
             try:
                 response, final_url = self._get_public(url, detail=False)
             except SourceUnavailable as exc:
-                if getattr(exc, "http_status", None) in MAGNETO_BLOCK_STATUSES:
+                self._record("titles", location, exc)
+                if self.blocked:
                     message = "Magneto no permite continuar la consulta pública."
                     self.status_message = message
                     partial = list(found.values())
@@ -132,7 +164,8 @@ class MagnetoConnector:
                     raise SourceUnavailable(message) from None
                 query_errors.append(f"No se pudo consultar «{keyword}» en Magneto.")
                 continue
-            except requests.RequestException:
+            except requests.RequestException as exc:
+                self._record("titles", location, exc)
                 query_errors.append(f"No se pudo consultar «{keyword}» en Magneto.")
                 continue
             succeeded += 1
@@ -167,32 +200,42 @@ class MagnetoConnector:
             try:
                 response, final_url = self._get_public(url, detail=True)
             except SourceUnavailable as exc:
-                if getattr(exc, "http_status", None) in MAGNETO_BLOCK_STATUSES:
+                self._record("details", listings[index].location, exc)
+                if self.blocked:
                     message = "Magneto bloqueó la consulta de fichas; se conservaron los datos del listado."
                     self.status_message = " ".join(filter(None, (self.status_message, message)))[:300]
                     raise SourcePartiallyUnavailable(self.status_message, listings) from None
                 detail_errors.append(f"No se pudo consultar una ficha pública de Magneto. {exc}")
                 continue
             except requests.RequestException as exc:
+                self._record("details", listings[index].location, exc)
                 detail_errors.append(f"No se pudo consultar una ficha pública de Magneto. {type(exc).__name__}.")
                 continue
             try:
                 details = self.parse_detail(response.text, final_url)
                 merged, confirmed = self.merge_details(listings[index], details)
             except (ValueError, TypeError, AttributeError):
+                self._record("details", listings[index].location, "parse")
                 detail_errors.append("No se pudo interpretar una ficha pública de Magneto.")
                 continue
             if confirmed:
                 listings[index] = mark_details_confirmed(merged, requested_url=url)
             else:
                 listings[index] = merged
+                self._record("details", listings[index].location, "identity")
                 detail_errors.append("Se conservó el listado porque la identidad de una ficha era ambigua.")
         self.status_message = " ".join(filter(None, (self.status_message, *detail_errors)))[:300]
         return listings
 
     def fetch(self, keywords, locations=None, *, remote_ok=False):
         try:
-            return self.fetch_details(self.fetch_titles(keywords, locations=locations, remote_ok=remote_ok))
+            cards = self.fetch_titles(keywords, locations=locations, remote_ok=remote_ok)
+        except SourcePartiallyUnavailable as exc:
+            if self.blocked:
+                return exc.listings
+            cards = exc.listings
+        try:
+            return self.fetch_details(cards)
         except SourcePartiallyUnavailable as exc:
             return exc.listings
 

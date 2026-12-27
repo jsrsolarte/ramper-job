@@ -12,13 +12,13 @@ patches:
     patch: |-
       - op: replace
         path: /data/APP_VERSION
-        value: 1.12.0
+        value: 1.12.1
       - op: add
         path: /data/QUALITY_ENABLED
         value: "true"
       - op: add
         path: /data/IMAGE_SHA
-        value: "b79752985e8c08d317f76524d4c6d6b73b0a4103"
+        value: "3cd311081f924989054ace807eda6c97b383bfd1"
   - target:
       kind: ConfigMap
       name: ramper-job-config
@@ -92,4 +92,4 @@ patches:
 images:
   - name: ramper-job
     newName: ghcr.io/jsrsolarte/ramper-job
-    newTag: b79752985e8c08d317f76524d4c6d6b73b0a4103
+    newTag: 3cd311081f924989054ace807eda6c97b383bfd1

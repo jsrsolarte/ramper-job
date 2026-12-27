@@ -199,6 +199,7 @@ class VacancyAnalysis(models.Model):
         db_persist=True,
         null=True,
     )
+    scoring_snapshot = models.JSONField(default=dict, blank=True, editable=False)
     score_breakdown = models.JSONField(default=dict, blank=True)
     is_provisional = models.BooleanField(default=False)
     quality_context = models.JSONField(default=dict, blank=True)

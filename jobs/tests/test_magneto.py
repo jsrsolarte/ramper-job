@@ -384,3 +384,29 @@ class MagnetoSearchAndTransportTests(SimpleTestCase):
         self.assertEqual(results[0], listing)
         self.assertEqual(session.get.call_count, connector.max_redirects + 1)
         self.assertIn("demasiadas redirecciones", connector.status_message)
+
+
+class MagnetoIsolationTests(SimpleTestCase):
+    def test_rionegro(self):
+        for place in ("Rionegro", "RIONEGRO, Antioquia"):
+            self.assertEqual(MagnetoConnector().search_url("Logística", place),
+                "https://www.magneto365.com/co/trabajos/buscar/loc-rionegro-antioquia/logistica-ultimos-3-dias?order=desc_relevance")
+
+    @patch("jobs.connectors.magneto.time.sleep")
+    def test_diagnostics_and_stop(self, sleep):
+        for code in (401, 403, 429, 502, 503, None):
+            connector = MagnetoConnector()
+            error = SourceUnavailable("sensitive") if code else Timeout("sensitive")
+            error.http_status = code
+            ok = (Mock(text=fixture("listing-medellin.html")), LISTING_URL)
+            with patch.object(connector, "_get_public", side_effect=[ok, error, ok]) as get:
+                with self.assertRaises(SourcePartiallyUnavailable) as ctx:
+                    connector.fetch_titles(["private"], ["Cali", "Medellín", "Rionegro", "Bello"])
+            self.assertTrue(ctx.exception.listings)
+            self.assertEqual(connector.diagnostics, [
+                dict(phase="titles", location="location_1", category="unsupported_route"),
+                dict(phase="titles", location="rionegro", category=f"http_{code}" if code else "timeout"),
+            ])
+            blocked = code in (401, 403, 429)
+            self.assertEqual(connector.blocked, blocked)
+            self.assertEqual(get.call_count, 2 if blocked else 3)

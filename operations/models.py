@@ -175,6 +175,7 @@ class RefreshBatchProfile(models.Model):
 
 
 class RefreshWorkItem(models.Model):
+    source_diagnostics = models.JSONField(default=dict, blank=True, editable=False)
     class Status(models.TextChoices):
         QUEUED = "queued", "En cola"
         RUNNING = "running", "En curso"
@@ -379,6 +380,7 @@ class QualityRevision(models.Model):
 
 
 class QualitySample(models.Model):
+    inconsistent = models.BooleanField(default=False, editable=False)
     report = models.ForeignKey(QualityDay, on_delete=models.CASCADE, related_name="samples")
     analysis = models.OneToOneField("matching.VacancyAnalysis", on_delete=models.CASCADE)
     group = models.CharField(max_length=16)

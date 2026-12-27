@@ -478,6 +478,36 @@ class RefreshTasksTests(TestCase):
     @patch("jobs.tasks.configured_connectors")
     @patch("jobs.tasks.refresh_shared_sources.delay")
     @patch("jobs.resumable.get_profile_search_terms")
+    def test_recoverable_magneto_partial_fetches_details(self, terms, dispatch, configured, preselect, schedule):
+        from jobs.connectors.magneto import MagnetoConnector
+        from jobs.resumable import process_refresh_work_item
+        from jobs.tests.test_magneto import fixture
+
+        terms.return_value = Mock(keywords=["procesos"])
+        connector = MagnetoConnector()
+        configured.return_value = [connector]
+        command = AdminCommandRun.objects.create(command="refresh_sources", requested_by=self.profile.owner)
+        refresh_sources.run(command.pk)
+        _, _, items = self._advance_batch_to_work_item(dispatch.call_args.args[0], command.pk)
+        item = items[0]
+        item.search_request.update(locations=["Rionegro", "Cali"], remote_ok=False, keywords=["procesos"])
+        item.save(update_fields=["search_request"])
+        preselect.side_effect = lambda titles, terms: Mock(listings=titles, discarded_count=0, input_tokens=1)
+        with patch.object(connector, "_get_public", return_value=(
+            Mock(text=fixture("listing-medellin.html")), connector.search_url("procesos", "Rionegro")
+        )), patch.object(connector, "fetch_details", side_effect=lambda cards: cards) as fetch:
+            process_refresh_work_item.run(item.pk)
+        item.refresh_from_db()
+        self.assertEqual(item.status, "partial")
+        self.assertEqual(item.details_requested_count, 1)
+        self.assertEqual(item.source_diagnostics["events"][0]["category"], "unsupported_route")
+        fetch.assert_called_once()
+
+    @patch("matching.tasks.schedule_vacancy_analysis.delay")
+    @patch("matching.services.preselect_listing_titles")
+    @patch("jobs.tasks.configured_connectors")
+    @patch("jobs.tasks.refresh_shared_sources.delay")
+    @patch("jobs.resumable.get_profile_search_terms")
     def test_partial_source_keeps_results_and_does_not_stop_other_sources(
         self, search_terms, dispatch, configured, preselect, schedule_analysis,
     ):

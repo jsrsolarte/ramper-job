@@ -561,8 +561,19 @@ def _increment_run_metrics(item, saved, detail_ms=0, *, detail_requested_count=0
     ))
 
 
+def _magneto_diagnostics(item, connector):
+    from .connectors.magneto import MagnetoConnector
+
+    if not isinstance(connector, MagnetoConnector):
+        return item.source_diagnostics
+    previous = item.source_diagnostics.get("events", [])
+    events = previous + connector.diagnostics
+    connector.diagnostics = []
+    return {"events": events, "blocked": connector.blocked}
+
+
 def _persist_listing_chunk(
-    item_id, token, start, listings, *, detail_ms=0, available=True,
+    item_id, token, start, listings, *, diagnostics=None, detail_ms=0, available=True,
     detail_requested_count=0, detail_received_count=0, detail_reused_count=0, detail_lease_hashes=None,
 ):
     from matching.tasks import schedule_vacancy_analysis
@@ -633,6 +644,8 @@ def _persist_listing_chunk(
                 source_query_run_ids_by_profile=target["run_ids"],
             ))
 
+        if diagnostics is not None:
+            item.source_diagnostics = diagnostics
         item.cursor = start + len(listings)
         item.available = item.available and available
         item.details_requested_count += detail_requested_count
@@ -650,7 +663,7 @@ def _persist_listing_chunk(
         )
         item.attempts = 0
         item.save(update_fields=(
-            "cursor", "available", "details_requested_count", "details_received_count", "details_reused_count",
+            "source_diagnostics", "cursor", "available", "details_requested_count", "details_received_count", "details_reused_count",
             "heartbeat_at", "lease_expires_at", "attempts",
         ))
         release_detail_fetch_leases(token=token, url_hashes=detail_lease_hashes or [])
@@ -815,13 +828,15 @@ def process_refresh_work_item(work_item_id):
             item.title_discarded_count = preselected.discarded_count
             item.details_requested_count = 0
             item.title_input_tokens = preselected.input_tokens
+            item.source_diagnostics = _magneto_diagnostics(item, connector)
+            item.error_category = "" if available else "source_partially_unavailable"
             item.available = available
             item.phase = RefreshWorkItem.Phase.DETAILS
             item.cursor = 0
             item.heartbeat_at = timezone.now()
             item.lease_expires_at = item.heartbeat_at + timedelta(seconds=WORK_LEASE_SECONDS)
             item.save(update_fields=(
-                "listings", "listing_count", "title_kept_count", "title_discarded_count",
+                "source_diagnostics", "error_category", "listings", "listing_count", "title_kept_count", "title_discarded_count",
                 "details_requested_count", "title_input_tokens", "available", "phase", "cursor",
                 "heartbeat_at", "lease_expires_at",
             ))
@@ -853,7 +868,8 @@ def process_refresh_work_item(work_item_id):
                 listings[index] = cached
                 details_reused += 1
                 continue
-            if not item.available:
+            # Historical partials and other connectors retain their conservative default.
+            if not item.available and item.source_diagnostics.get("blocked") is not False:
                 continue
             state, _lease_token = claim_detail_fetch(item.source, listing.original_url, token=token)
             if state == "busy":
@@ -883,9 +899,12 @@ def process_refresh_work_item(work_item_id):
                 if (listing.raw_data or {}).get("details_fetch", {}).get("status") == "confirmed"
             )
         detail_ms = max(0, int((time.perf_counter() - detail_started) * 1000))
+        diagnostics = _magneto_diagnostics(item, connector) if to_fetch else item.source_diagnostics
+        if diagnostics.get("events") and any(e["phase"] == "details" for e in diagnostics["events"]):
+            detail_available = False
         persisted = _persist_listing_chunk(
             item.pk, token, item.cursor, listings,
-            detail_ms=detail_ms,
+            diagnostics=diagnostics, detail_ms=detail_ms,
             available=detail_available,
             detail_requested_count=detail_requested,
             detail_received_count=detail_received,
@@ -918,6 +937,15 @@ def process_refresh_work_item(work_item_id):
         return {"completed": True, "cursor": item.cursor}
     except SourceUnavailable:
         release_detail_fetch_leases(token=token, url_hashes=claimed_detail_hashes)
+        diagnostics = _magneto_diagnostics(item, connector)
+        if diagnostics:
+            blocked = diagnostics["blocked"]
+            updated = RefreshWorkItem.objects.filter(pk=item.pk, lease_token=token).update(
+                source_diagnostics=diagnostics, available=False, error_category="source_unavailable",
+            )
+            if updated and blocked:
+                _finish_work_item(item.pk, token, status=RefreshWorkItem.Status.FAILED)
+                return {"failed": "source_unavailable"}
         _retry_work_item(item.pk, token, "source_unavailable")
         logger.info("refresh_work_source_unavailable source=%s", item.source)
         return {"retrying": "source_unavailable"}

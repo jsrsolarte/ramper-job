@@ -10,6 +10,8 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
+from matching.audit import verified
+
 from .decorators import platform_admin_required
 from .models import QualityDay, QualitySample
 from .quality import FORMULA, changed, summarize
@@ -85,6 +87,8 @@ def health(request):
     counts = Counter()
     for sample in rows:
         sample.outdated = changed(sample)
+        snapshot = sample.analysis.scoring_snapshot
+        sample.historical = snapshot["vacancy"] if verified(snapshot) else None
         if sample.outdated or sample.verdict == "Incierta":
             counts["uncertain"] += 1
         elif sample.verdict:

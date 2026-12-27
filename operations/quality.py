@@ -17,6 +17,7 @@ from django.db import transaction
 from django.db.models import OuterRef, Q, Subquery
 from django.utils import timezone
 
+from matching.audit import digest, equivalent_key, verified
 from matching.models import (
     AICallAttempt,
     AIHTTPCall,
@@ -30,6 +31,7 @@ from .models import (
     QualitySample,
     QualityWindow,
     RefreshBatch,
+    RefreshWorkItem,
 )
 from .parameters import current_refresh_interval_minutes
 from .scheduling import SCHEDULE_TIME_ZONE as ZONE
@@ -42,6 +44,9 @@ UNKNOWN = "Sin confirmar"
 
 
 def snapshot_key(row):
+    if verified(row.scoring_snapshot):
+        return digest([row.scoring_snapshot["sha256"], row.profile_revision_id,
+                       row.matching_config_id, row.score, row.score_breakdown, row.reasons, row.gaps])
     fields = (
         row.vacancy.title,
         row.vacancy.description,
@@ -59,6 +64,8 @@ def snapshot_key(row):
 
 def changed(sample):
     row = sample.analysis
+    if row.scoring_snapshot:
+        return not verified(row.scoring_snapshot) or sample.fingerprint != snapshot_key(row)
     confirmed = row.vacancy.details_confirmed_at
     return bool(
         (confirmed and row.completed_at and confirmed > row.completed_at)
@@ -94,10 +101,11 @@ def sample_cases(report, valid):
             pools[stratum(row)].append(row)
 
     def order(row):
-        title = set(re.findall(r"\w+", row.vacancy.title.lower()))
+        title_text = row.scoring_snapshot.get("vacancy", {}).get("title") or row.vacancy.title
+        title = set(re.findall(r"\w+", title_text.lower()))
         phrases = " ".join(row.profile_revision.search_phrases or []).lower()
         affinity = len(title & set(re.findall(r"\w{4,}", phrases)))
-        return (-affinity, sha256(f"{report.day}/{row.pk}".encode()).digest())
+        return (not (row.inconsistent or row.scoring_snapshot.get("signals")), -affinity, sha256(f"{report.day}/{row.pk}".encode()).digest())
 
     for pool in pools.values():
         pool.sort(key=order)
@@ -224,6 +232,40 @@ def observe_windows(data, start, end, batches):
             totals["missing"] += 1
 
 
+def review_signals(valid, totals, start):
+    groups = defaultdict(set)
+    keys = {}
+    for row in valid:
+        row.inconsistent = False
+        if not verified(row.scoring_snapshot):
+            continue
+        totals["verified"] += 1
+        if row.scoring_snapshot["signals"]:
+            totals["contradictions"] += 1
+        limit = threshold(row)
+        key = equivalent_key(row, limit)
+        if key:
+            keys[row.pk] = key
+            groups[key].add(row.score_stars >= limit)
+    if not keys:
+        return
+    # Compare against the preceding six days without recounting older analyses.
+    previous = VacancyAnalysis.objects.filter(
+        completed_at__gte=start - 6 * DAY, completed_at__lt=start,
+        profile_revision_id__in={k[0] for k in groups},
+        status="completed", is_provisional=False, score_stars__isnull=False,
+    ).only("profile_revision_id", "matching_config_id", "score_breakdown", "score_stars", "scoring_snapshot")
+    for row in previous.iterator(chunk_size=100):
+        limit = threshold(row)
+        key = equivalent_key(row, limit)
+        if key in groups:
+            groups[key].add(row.score_stars >= limit)
+    for row in valid:
+        if row.pk in keys and len(groups[keys[row.pk]]) > 1:
+            row.inconsistent = True
+            totals["inconsistent"] += 1
+
+
 def measure(day):
     start = datetime.combine(day, time.min, ZONE)
     end = start + DAY
@@ -333,6 +375,13 @@ def measure(day):
         data["groups"][group] = counts["total"]
         for name in ("valid", "known", "high"):
             data.setdefault("group_" + name, Counter())[group] = counts[name]
+    review_signals(valid, totals, start)
+    data["magneto"] = Counter()
+    for diagnostics in RefreshWorkItem.objects.filter(
+        batch_id__in=batches, source="magneto_co"
+    ).values_list("source_diagnostics", flat=True):
+        for event in diagnostics.get("events", []):
+            data["magneto"][" · ".join(event[k] for k in ("phase", "location", "category"))] += 1
     transport(data, ids, {a.pk for a in valid})
     for values in data["times"].values():
         values.sort()
@@ -360,6 +409,9 @@ def close_day(day):
     report.failed_at = None
     report.save()
     sample_cases(report, valid)
+    flagged = [r.pk for r in valid if r.inconsistent]
+    report.samples.filter(analysis_id__in=flagged, inconsistent=False).update(inconsistent=True)
+    report.samples.filter(inconsistent=True).exclude(analysis_id__in=flagged).update(inconsistent=False)
     return report
 
 
@@ -416,6 +468,7 @@ def summarize(reports):
     t = combined["totals"]
     valid = combined["states"]["definitiva"]
     return {
+        "magneto": combined["magneto"].most_common(),
         "versions": [
             (
                 label,
@@ -442,6 +495,9 @@ def summarize(reports):
             ("Nuevos", t["new"]),
             ("Reutilizados", t["reused"]),
             ("Definitivos", valid),
+            ("Ficha verificada", f"{t['verified']} / {valid}" if valid else "Sin datos"),
+            ("Brechas por revisar", t["contradictions"] if t["verified"] else "Sin datos"),
+            ("Decisiones dispares", t["inconsistent"] if t["verified"] else "Sin datos"),
             ("Provisionales", combined["states"]["provisional"]),
             (
                 "Alcanzan el umbral",

@@ -122,6 +122,8 @@ def save_listing(listing: JobListing, *, details_confirmed=False) -> tuple[Vacan
             alternate_urls.append(canonical_url)
         if alternate_urls:
             raw_data["alternate_urls"] = alternate_urls
+        if "geography" in incoming_raw_data and not incoming_raw_data.get("card_conflict"):
+            raw_data.pop("card_conflict", None)
         defaults["raw_data"] = raw_data
         if preserve_confirmed_details:
             for field in ("company", "location", "description", "salary", "contract_type"):
@@ -131,6 +133,11 @@ def save_listing(listing: JobListing, *, details_confirmed=False) -> tuple[Vacan
         elif not details_confirmed:
             defaults["details_status"] = vacancy.details_status
             defaults["details_confirmed_at"] = vacancy.details_confirmed_at
+        if listing.source == "computrabajo_co" and "geography" in incoming_raw_data:
+            from .computrabajo_location import reconcile
+            checked = reconcile(replace(listing, raw_data=raw_data))
+            defaults["raw_data"] = checked.raw_data
+            defaults["location"] = vacancy.location = checked.location
         for field, value in defaults.items():
             if value is None and field in {"company", "location", "description", "salary", "contract_type", "external_id", "published_at"}:
                 continue
@@ -233,7 +240,7 @@ def confirmed_listing_details(listing):
     summary = (listing.raw_data or {}).get("listing_description") or listing.description
     if summary:
         raw_data["listing_description"] = summary
-    return replace(
+    cached = replace(
         listing,
         external_id=vacancy.external_id or listing.external_id,
         title=vacancy.title,
@@ -245,6 +252,21 @@ def confirmed_listing_details(listing):
         salary=vacancy.salary,
         contract_type=vacancy.contract_type,
     )
+
+    if listing.source == "computrabajo_co":
+        from .computrabajo_location import city_key, clean_place, reconcile
+        fresh = (listing.raw_data or {}).get("geography", {})
+        old_place = clean_place(vacancy.location, vacancy.company)
+        new_place = fresh.get("evidence", {}).get("card") or listing.location
+        if (listing.raw_data or {}).get("card_conflict") or (
+            old_place and new_place and city_key(old_place) != city_key(new_place)
+        ):
+            raw_data["card_conflict"] = True
+        elif new_place:
+            raw_data.pop("card_conflict", None)
+        return reconcile(cached, card=fresh.get("evidence", {}).get("card") or listing.location or vacancy.location,
+                         rejected=fresh.get("rejected"))
+    return cached
 
 
 @transaction.atomic

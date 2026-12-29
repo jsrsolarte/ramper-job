@@ -604,3 +604,21 @@ class SnapshotTests(Synthetic):
         self.assertEqual(close_day(self.time.date()).revision, 1)
         self.assertContains(self.client.get(reverse("operations:quality")), "details · bello · http_503")
         self.assertFalse(AIHTTPCall.objects.exists())
+
+
+class GeographicMonitorTests(Synthetic):
+    def test_geo_breakdown_and_empty_vs_failure(self):
+        run = self.cycle()
+        RefreshWorkItem.objects.filter(source_run=run).update(
+            source="elempleo_co", source_diagnostics={"events": [
+                dict(phase="titles", location="medellin", category="empty"),
+                dict(phase="titles", location="bello", category="http_404"),
+            ], "geography": {"incompatible": 3, "pending_verification": 2, "compatible": 10, "potential": 4}}
+        )
+        report = close_day(self.time.date())
+        self.assertEqual(report.metrics["geography"]["elempleo_co · incompatible"], 3)
+        self.assertEqual(close_day(self.time.date()).revision, 1)
+        page = self.client.get(reverse("operations:quality"))
+        for text in ("El Empleo · Excluidas · 3", "Pendientes de verificación · 2",
+                     "Potencialmente recuperadas · 4", "medellin · empty", "bello · http_404"):
+            self.assertContains(page, text)

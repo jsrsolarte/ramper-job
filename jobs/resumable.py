@@ -27,7 +27,7 @@ from operations.services import (
     release_refresh_lease,
     renew_refresh_lease,
 )
-from profiles.locations import expand_locations, vacancy_location_is_eligible
+from profiles.locations import expand_locations, vacancy_location_eligibility
 from profiles.models import Profile
 from .models import JobSourceStatus
 
@@ -561,15 +561,16 @@ def _increment_run_metrics(item, saved, detail_ms=0, *, detail_requested_count=0
     ))
 
 
-def _magneto_diagnostics(item, connector):
+def _source_diagnostics(item, connector):
     from .connectors.magneto import MagnetoConnector
+    from .connectors.elempleo import ElempleoConnector
 
-    if not isinstance(connector, MagnetoConnector):
+    if not isinstance(connector, (MagnetoConnector, ElempleoConnector)):
         return item.source_diagnostics
     previous = item.source_diagnostics.get("events", [])
     events = previous + connector.diagnostics
     connector.diagnostics = []
-    return {"events": events, "blocked": connector.blocked}
+    return {**item.source_diagnostics, "events": events, "blocked": connector.blocked}
 
 
 def _persist_listing_chunk(
@@ -607,10 +608,17 @@ def _persist_listing_chunk(
                 continue
             valid_links.append((link, batch_profile, profile, revision))
 
+        diagnostics = dict(item.source_diagnostics if diagnostics is None else diagnostics)
+        counts = diagnostics.setdefault("geography", {})
         for link, batch_profile, profile, revision in valid_links:
             for vacancy in saved.vacancies:
-                if not vacancy_location_is_eligible(vacancy, revision):
+                decision = vacancy_location_eligibility(vacancy, revision)
+                counts[decision] = counts.get(decision, 0) + 1
+                if decision in {"incompatible", "pending_verification"}:
                     continue
+                geo = (vacancy.raw_data or {}).get("geography", {})
+                if decision == "compatible" and (geo.get("rejected") or geo.get("source") == "url"):
+                    counts["potential"] = counts.get("potential", 0) + 1
                 ProfileVacancyDiscovery.objects.get_or_create(
                     profile_id=profile.pk,
                     vacancy_id=vacancy.pk,
@@ -801,7 +809,7 @@ def process_refresh_work_item(work_item_id):
                     locations=item.search_request.get("locations", []),
                     remote_ok=item.search_request.get("remote_ok", False),
                 )
-                available = True
+                available = getattr(connector, "partial", False) is not True
             except SourcePartiallyUnavailable as exc:
                 titles = exc.listings
                 available = False
@@ -828,7 +836,7 @@ def process_refresh_work_item(work_item_id):
             item.title_discarded_count = preselected.discarded_count
             item.details_requested_count = 0
             item.title_input_tokens = preselected.input_tokens
-            item.source_diagnostics = _magneto_diagnostics(item, connector)
+            item.source_diagnostics = _source_diagnostics(item, connector)
             item.error_category = "" if available else "source_partially_unavailable"
             item.available = available
             item.phase = RefreshWorkItem.Phase.DETAILS
@@ -899,7 +907,7 @@ def process_refresh_work_item(work_item_id):
                 if (listing.raw_data or {}).get("details_fetch", {}).get("status") == "confirmed"
             )
         detail_ms = max(0, int((time.perf_counter() - detail_started) * 1000))
-        diagnostics = _magneto_diagnostics(item, connector) if to_fetch else item.source_diagnostics
+        diagnostics = _source_diagnostics(item, connector) if to_fetch else item.source_diagnostics
         if diagnostics.get("events") and any(e["phase"] == "details" for e in diagnostics["events"]):
             detail_available = False
         persisted = _persist_listing_chunk(
@@ -937,13 +945,16 @@ def process_refresh_work_item(work_item_id):
         return {"completed": True, "cursor": item.cursor}
     except SourceUnavailable:
         release_detail_fetch_leases(token=token, url_hashes=claimed_detail_hashes)
-        diagnostics = _magneto_diagnostics(item, connector)
+        diagnostics = _source_diagnostics(item, connector)
         if diagnostics:
             blocked = diagnostics["blocked"]
             updated = RefreshWorkItem.objects.filter(pk=item.pk, lease_token=token).update(
                 source_diagnostics=diagnostics, available=False, error_category="source_unavailable",
             )
-            if updated and blocked:
+            if updated and (blocked or (
+                item.source == "elempleo_co" and diagnostics["events"]
+                and all(e["category"] in ("http_404", "http_410", "structure") for e in diagnostics["events"])
+            )):
                 _finish_work_item(item.pk, token, status=RefreshWorkItem.Status.FAILED)
                 return {"failed": "source_unavailable"}
         _retry_work_item(item.pk, token, "source_unavailable")

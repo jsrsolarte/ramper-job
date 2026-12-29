@@ -54,6 +54,34 @@ class ElempleoConnector:
         self.request_delay_seconds = 0.5
         self.detail_timeout = (5, 20)
         self.status_message = ""
+        self.diagnostics = []
+        self.blocked = False
+        self.partial = False
+
+    def _event(self, phase, location, category):
+        place = slugify(location or "")
+        known = {slugify(x) for x in (*MEDELLIN_AREA, *BOGOTA_AREA, "Rionegro")}
+        self.diagnostics.append({
+            "phase": phase, "location": place if place in known else ("other" if place else "any"),
+            "category": category,
+        })
+        if category in ("http_401", "http_403", "http_429", "challenge"):
+            self.blocked = True
+
+    @staticmethod
+    def _page_state(html):
+        soup = BeautifulSoup(html or "", "html.parser")
+        for node in soup.select("script, style, template, [hidden], [aria-hidden=true]"):
+            node.decompose()
+        text = " ".join(soup.stripped_strings).casefold()
+        if soup.select_one("#challenge-form, #cf-challenge-running") or "verifica que eres humano" in text:
+            return "challenge"
+        if soup.select_one('[data-testid="no-results"], .no-results, .no-search-results') or re.search(
+            r"\b(no encontramos (?:ofertas|resultados|vacantes)|no se encontraron (?:ofertas|resultados|vacantes)|"
+            r"sin resultados para|no hay (?:ofertas|resultados) para)\b", text
+        ):
+            return "empty"
+        return None
 
     def fetch_vacancy_url(self, url: str) -> JobListing:
         """Fetch one public detail page, validating every host and redirect."""
@@ -124,6 +152,9 @@ class ElempleoConnector:
         self, keywords: list[str], locations: list[str] | None = None, *, remote_ok=False,
     ) -> list[JobListing]:
         """Fetch and deduplicate search-card data without requesting detail pages."""
+        self.diagnostics = []
+        self.status_message = ""
+        self.blocked = self.partial = False
         unique_keywords = list(dict.fromkeys(" ".join(term.split()) for term in keywords if term.strip()))
         if not unique_keywords:
             self.status_message = "El perfil no tiene palabras clave para consultar."
@@ -146,18 +177,37 @@ class ElempleoConnector:
                     headers={"User-Agent": "RamperJob/0.1 (public vacancy indexer)"},
                     timeout=(5, 20),
                 )
-            except requests.RequestException:
-                query_errors.append(f"No se pudo consultar el término «{keyword}».")
+            except requests.RequestException as exc:
+                category = "timeout" if isinstance(exc, requests.Timeout) else "network"
+                self._event("titles", location, category)
+                query_errors.append(f"El Empleo · {category}")
                 continue
-            if response.status_code in {401, 403, 429}:
-                raise SourceUnavailable("Elempleo no permite continuar la consulta pública.")
             if response.status_code >= 400:
-                query_errors.append(f"Elempleo respondió HTTP {response.status_code} para «{keyword}».")
+                self._event("titles", location, f"http_{response.status_code}")
+                query_errors.append(f"El Empleo · HTTP {response.status_code}")
+                if self.blocked:
+                    break
                 continue
-
+            state = self._page_state(response.text)
+            if state == "empty":
+                # The portal may include unrelated suggestions below an empty result.
+                self._event("titles", location, state)
+                successful_queries += 1
+                continue
+            if state == "challenge":
+                self._event("titles", location, state)
+                query_errors.append("El Empleo requiere verificación.")
+                break
+            try:
+                cards = self.parse(response.text, base_url=response.url or search_url)
+            except (ValueError, TypeError, AttributeError, RecursionError):
+                cards = []
+            if not cards:
+                self._event("titles", location, "structure")
+                query_errors.append("Estructura de búsqueda desconocida.")
+                continue
             successful_queries += 1
-            page_url = response.url or search_url
-            for listing in self.parse(response.text, base_url=page_url):
+            for listing in cards:
                 identity = vacancy_dedupe_key(
                     listing.source, listing.external_id, listing.title, listing.company,
                     listing.location, listing.original_url,
@@ -165,6 +215,7 @@ class ElempleoConnector:
                 if self._within_recent_window(listing):
                     listings_by_identity.setdefault(identity, listing)
 
+        self.partial = bool(query_errors)
         if successful_queries == 0:
             detail = query_errors[0] if query_errors else "No fue posible consultar las búsquedas públicas."
             raise SourceUnavailable(detail)
@@ -183,19 +234,30 @@ class ElempleoConnector:
                     headers={"User-Agent": "RamperJob/0.1 (public vacancy indexer)"},
                     timeout=self.detail_timeout,
                 )
-            except requests.RequestException:
-                detail_errors.append(f"No se pudo consultar la ficha de «{listing.title}».")
-                continue
-            if response.status_code in {401, 403, 429}:
-                detail_errors.append(f"Elempleo no permitió consultar la ficha de «{listing.title}».")
+            except requests.RequestException as exc:
+                category = "timeout" if isinstance(exc, requests.Timeout) else "network"
+                self._event("details", listing.location, category)
+                detail_errors.append(f"Ficha de El Empleo · {category}")
                 continue
             if response.status_code >= 400:
-                detail_errors.append(f"La ficha de «{listing.title}» respondió HTTP {response.status_code}.")
+                self._event("details", listing.location, f"http_{response.status_code}")
+                detail_errors.append(f"Ficha de El Empleo · HTTP {response.status_code}")
+                if self.blocked:
+                    break
                 continue
+            if self._page_state(response.text) == "challenge":
+                self._event("details", listing.location, "challenge")
+                detail_errors.append("El Empleo requiere verificación.")
+                break
             try:
                 enriched = self.parse_detail(response.text, response.url or listing.original_url)
             except (ValueError, TypeError, AttributeError):
-                detail_errors.append(f"No se pudo interpretar la ficha de «{listing.title}».")
+                self._event("details", listing.location, "structure")
+                detail_errors.append("Estructura de ficha desconocida.")
+                continue
+            if not any(enriched.get(k) for k in ("description", "title", "requirements", "responsibilities", "city", "salary_text")):
+                self._event("details", listing.location, "structure")
+                detail_errors.append("Ficha sin información reconocible.")
                 continue
             listings[index] = mark_details_confirmed(self._merge_listing_details(listing, enriched))
 
@@ -204,7 +266,8 @@ class ElempleoConnector:
 
     def fetch(self, keywords: list[str], locations: list[str] | None = None, *, remote_ok=False) -> list[JobListing]:
         """Keep the original all-details behavior for callers outside the staged search flow."""
-        return self.fetch_details(self.fetch_titles(keywords, locations=locations, remote_ok=remote_ok))
+        cards = self.fetch_titles(keywords, locations=locations, remote_ok=remote_ok)
+        return cards if self.blocked else self.fetch_details(cards)
 
     def parse_detail(self, html: str, base_url: str | None = None) -> dict:
         """Extract the public fields shown on a single Elempleo vacancy page."""

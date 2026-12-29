@@ -376,12 +376,16 @@ def measure(day):
         for name in ("valid", "known", "high"):
             data.setdefault("group_" + name, Counter())[group] = counts[name]
     review_signals(valid, totals, start)
-    data["magneto"] = Counter()
-    for diagnostics in RefreshWorkItem.objects.filter(
-        batch_id__in=batches, source="magneto_co"
-    ).values_list("source_diagnostics", flat=True):
-        for event in diagnostics.get("events", []):
-            data["magneto"][" · ".join(event[k] for k in ("phase", "location", "category"))] += 1
+    data["magneto"], data["elempleo"], data["geography"] = Counter(), Counter(), Counter()
+    for source, diagnostics in RefreshWorkItem.objects.filter(
+        batch_id__in=batches
+    ).values_list("source", "source_diagnostics"):
+        for outcome, count in diagnostics.get("geography", {}).items():
+            data["geography"][f"{source} · {outcome}"] += count
+        key = {"magneto_co": "magneto", "elempleo_co": "elempleo"}.get(source)
+        if key:
+            for event in diagnostics.get("events", []):
+                data[key][" · ".join(event[k] for k in ("phase", "location", "category"))] += 1
     transport(data, ids, {a.pk for a in valid})
     for values in data["times"].values():
         values.sort()
@@ -469,6 +473,14 @@ def summarize(reports):
     valid = combined["states"]["definitiva"]
     return {
         "magneto": combined["magneto"].most_common(),
+        "elempleo": combined["elempleo"].most_common(),
+        "geography": [(label.replace("computrabajo_co", "Computrabajo")
+                       .replace("magneto_co", "Magneto").replace("elempleo_co", "El Empleo")
+                       .replace("incompatible", "Excluidas").replace("compatible", "Compatibles")
+                       .replace("pending_verification", "Pendientes de verificación")
+                       .replace("unconfirmed", "Cobertura sin confirmar")
+                       .replace("potential", "Potencialmente recuperadas"), count)
+                      for label, count in sorted(combined["geography"].items())],
         "versions": [
             (
                 label,

@@ -55,6 +55,62 @@ class RefreshTasksTests(TestCase):
             keywords=["procesos", "analista de procesos"],
         )
 
+    def geography_run(self, connector, cards, locations):
+        from jobs.resumable import process_refresh_work_item
+        command = AdminCommandRun.objects.create(command="refresh_sources", requested_by=self.profile.owner)
+        with patch("jobs.resumable.get_profile_search_terms", return_value=Mock(keywords=["procesos"])), \
+                patch("jobs.tasks.configured_connectors", return_value=[connector]), \
+                patch("jobs.tasks.refresh_shared_sources.delay") as dispatch, \
+                patch("matching.services.preselect_listing_titles",
+                      side_effect=lambda titles, terms: Mock(listings=titles, discarded_count=0, input_tokens=1)), \
+                patch("matching.tasks.schedule_vacancy_analysis.delay"), \
+                patch("jobs.resumable.DETAIL_BATCH_SIZE", 1), patch("jobs.resumable._enqueue_work_item"):
+            refresh_sources.run(command.pk)
+            _, _, items = self._advance_batch_to_work_item(dispatch.call_args.args[0], command.pk)
+            item = items[0]
+            item.search_request.update(locations=locations, remote_ok=False, keywords=["procesos"])
+            item.save(update_fields=["search_request"])
+            for _ in range(max(1, cards)):
+                process_refresh_work_item.run(item.pk)
+                item.refresh_from_db()
+            return item
+
+    def test_mixed_geo_across_chunks(self):
+        from jobs.connectors.computrabajo import ComputrabajoConnector
+        from jobs.tests.test_geography import url
+        c = ComputrabajoConnector()
+        html = "".join(f'<article class="box_offer" data-id="{i}"><a class="js-o-link" href="{url(city, i)}">Analista</a>'
+                       '<p class="fs16 fc_base mt5">Importante empresa del sector</p></article>'
+                       for i, city in enumerate(["medellin", "cali", "rionegro"], 1))
+        c.fetch_titles = Mock(return_value=c.parse(html, "https://co.computrabajo.com"))
+        c.fetch_details = Mock(side_effect=lambda cards: cards)
+        item = self.geography_run(c, 3, ["Medellín"])
+        self.assertEqual(item.status, "succeeded")
+        self.assertEqual(item.source_diagnostics["geography"], {
+            "compatible": 1, "potential": 1, "incompatible": 1, "pending_verification": 1,
+        })
+        self.assertEqual(ProfileVacancyDiscovery.objects.get().vacancy.location, "Medellín")
+        self.assertEqual(Vacancy.objects.count(), 3)
+
+    @patch("jobs.connectors.elempleo.time.sleep")
+    def test_elempleo_partial_and_durable_events(self, sleep):
+        from jobs.connectors.elempleo import ElempleoConnector
+        c = ElempleoConnector(session=Mock())
+        c.session.get.side_effect = [
+            Mock(status_code=404), Mock(status_code=200, text="<h1>No encontramos resultados</h1>"),
+        ]
+        item = self.geography_run(c, 0, ["Medellín", "Bello"])
+        self.assertEqual(item.status, "partial")
+        self.assertEqual([e["category"] for e in item.source_diagnostics["events"]], ["http_404", "empty"])
+
+    def test_elempleo_404_not_retried(self):
+        from jobs.connectors.elempleo import ElempleoConnector
+        c = ElempleoConnector(session=Mock())
+        c.session.get.return_value = Mock(status_code=404)
+        item = self.geography_run(c, 0, ["Medellín"])
+        self.assertEqual(item.status, "failed")
+        c.session.get.assert_called_once()
+
     @patch("jobs.tasks.refresh_sources")
     @patch("jobs.tasks.automatic_searches_paused", return_value=False)
     def test_periodic_cycle_records_start_and_runs_global_refresh(self, is_quiet, run_refresh):

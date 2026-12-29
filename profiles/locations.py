@@ -80,7 +80,7 @@ def expand_locations(locations: list[str] | None) -> list[str]:
 
 def vacancy_location_is_eligible(vacancy, profile_revision) -> bool:
     """Return whether a vacancy may be considered for one profile revision."""
-    return vacancy_location_eligibility(vacancy, profile_revision) != "incompatible"
+    return vacancy_location_eligibility(vacancy, profile_revision) in {"compatible", "unconfirmed"}
 
 
 def vacancy_location_eligibility(vacancy, profile_revision) -> str:
@@ -136,7 +136,10 @@ def vacancy_location_eligibility(vacancy, profile_revision) -> str:
     if not preferences:
         # Existing profiles remain operational until their next explicit save.
         return "compatible"
-    actual_locations = details.get("locations") or []
+    geography = (vacancy.raw_data or {}).get("geography") or {}
+    if geography and geography.get("state") != "resolved":
+        return "pending_verification"
+    actual_locations = [vacancy.location] if geography else details.get("locations") or []
     if isinstance(actual_locations, str):
         actual_locations = [actual_locations]
     if not actual_locations:
@@ -151,7 +154,8 @@ def vacancy_location_eligibility(vacancy, profile_revision) -> str:
 
     matches = any(
         actual_location == normalized_preference
-        or normalized_preference in actual_location
+        or (actual_location.startswith(normalized_preference + " ") if geography
+            else normalized_preference in actual_location)
         for actual_location in normalized_locations
         for normalized_preference in (_normalize(preferred) for preferred in preferences)
     )

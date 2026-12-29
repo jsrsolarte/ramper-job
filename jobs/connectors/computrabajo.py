@@ -11,6 +11,7 @@ from bs4 import BeautifulSoup
 from django.conf import settings
 from django.utils.text import slugify
 
+from jobs.computrabajo_location import city_key, clean_place, reconcile
 from jobs.identity import vacancy_dedupe_key
 
 from .base import JobListing, SourcePartiallyUnavailable, SourceUnavailable, mark_details_confirmed
@@ -195,34 +196,47 @@ class ComputrabajoConnector:
             url = validate_computrabajo_url(urljoin(base_url, anchor.get("href", "")), detail=True)
             external_id = (card.get("data-id") or "").strip()
             company_node = card.select_one("[offer-grid-article-company-url]") or card.select_one("a[href*='empresa']")
-            location_node = card.select_one("p.fs16.fc_base.mt5")
+            company = " ".join(company_node.get_text(" ", strip=True).split()) if company_node else None
+            location = None
+            rejected = conflict = False
+            for node in card.select('[data-testid="offer-location"], [itemprop="addressLocality"], p.fs16.fc_base.mt5'):
+                if node.select_one("[offer-grid-article-company-url], a[href*='empresa']"):
+                    rejected = True
+                    continue
+                place = clean_place(node.get("content") or node.get_text(" ", strip=True), company)
+                if not place:
+                    rejected = True
+                elif not location:
+                    location = place
+                elif city_key(location) != city_key(place):
+                    conflict = True
             salary_node = card.select_one("div.fs13.mt15 span.dIB.mr10")
             publication_node = card.select_one("p.fs13.fc_aux.mt15")
             description_node = card.select_one("[data-testid='offer-description'], .offer-description")
-            raw_data = {}
+            raw_data = {"card_conflict": True} if conflict else {}
             publication_label = " ".join(publication_node.get_text(" ", strip=True).split()) if publication_node else None
             if publication_label:
                 raw_data["publication_label"] = publication_label
             if description_node:
                 raw_data["listing_description"] = description_node.get_text("\n", strip=True)
-            found.append(JobListing(
+            found.append(reconcile(JobListing(
                 source=self.source,
                 external_id=external_id,
                 title=" ".join(title.split()),
-                company=" ".join(company_node.get_text(" ", strip=True).split()) if company_node else None,
-                location=" ".join(location_node.get_text(" ", strip=True).split()) if location_node else None,
+                company=company,
+                location=location,
                 description=description_node.get_text("\n", strip=True) if description_node else None,
                 original_url=url,
                 raw_data=raw_data,
                 salary=" ".join(salary_node.get_text(" ", strip=True).split()) if salary_node else None,
-            ))
+            ), rejected=rejected))
         return self._dedupe(found)
 
     @staticmethod
-    def _structured_description(soup, title):
+    def _posting(soup, title):
         """Use only a unique JobPosting with the visible title, never a recommendation list."""
         if not title:
-            return ""
+            return {}
         found = []
         for script in soup.select('script[type="application/ld+json"]'):
             if not script.string or len(script.string) > 500000:
@@ -238,12 +252,25 @@ class ComputrabajoConnector:
                 if isinstance(node, dict) and node.get("@type") == "JobPosting":
                     found.append(node)
         if len(found) != 1:
-            return ""
+            return {}
         node = found[0]
         if " ".join(str(node.get("title")).split()).casefold() != " ".join(title.split()).casefold():
-            return ""
-        text = node.get("description")
-        return BeautifulSoup(text, "html.parser").get_text("\n", strip=True) if isinstance(text, str) else ""
+            return {}
+        return node
+
+    @staticmethod
+    def _posting_places(posting):
+        places = posting.get("jobLocation", [])
+        result = []
+        for place in places if isinstance(places, list) else [places]:
+            address = place.get("address") if isinstance(place, dict) else None
+            if not isinstance(address, dict):
+                continue
+            city = address.get("addressLocality")
+            region = address.get("addressRegion")
+            if isinstance(city, str) and city.strip():
+                result.append(city + (f", {region}" if isinstance(region, str) and region else ""))
+        return list(dict.fromkeys(result))
 
     def parse_detail(self, html):
         soup = BeautifulSoup(html or "", "html.parser")
@@ -252,9 +279,12 @@ class ComputrabajoConnector:
         if not description_node or not description_node.get_text(strip=True):
             description_node = soup.select_one('main [itemprop="description"]')
         description = description_node.get_text("\n", strip=True) if description_node else ""
+        posting = self._posting(soup, title_node.get_text(" ", strip=True) if title_node else "")
+        places = self._posting_places(posting)
         structured = False
         if not description and title_node:
-            description = self._structured_description(soup, title_node.get_text(" ", strip=True))
+            value = posting.get("description")
+            description = BeautifulSoup(value, "html.parser").get_text("\n", strip=True) if isinstance(value, str) else ""
             structured = bool(description)
         text = soup.get_text("\n", strip=True)
         summary = "\n".join(soup.select_one("main").stripped_strings) if soup.select_one("main") else text
@@ -272,6 +302,8 @@ class ComputrabajoConnector:
             "salary": salary,
             "contract_type": contract,
             "location": location,
+            "structured_city": places[0] if places else None,
+            "multiple_cities": len(places) > 1,
             "modality": modality,
             "modality_source": "visible_summary" if modality else None,
             "requirements": requirements,
@@ -343,7 +375,7 @@ class ComputrabajoConnector:
         raw_data = {**(listing.raw_data or {}), "details": details}
         if conflicts:
             raw_data["details"].update(conflicts)
-        return replace(
+        merged = replace(
             listing,
             title=details.get("title") or listing.title,
             company=details.get("company") or listing.company,
@@ -354,6 +386,8 @@ class ComputrabajoConnector:
             salary=details.get("salary") or listing.salary,
             contract_type=details.get("contract_type") or listing.contract_type,
         )
+
+        return reconcile(merged)
 
     @staticmethod
     def _dedupe(listings):

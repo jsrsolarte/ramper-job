@@ -46,9 +46,16 @@
 {% if latency %} · mediana {{ latency.median }} s · p95 {{ latency.p95 }} s{% endif %}</p>
 {% empty %}Sin resultados{% endfor %}
 </section>
-<section class="admin-panel"><h2>Revisión humana</h2>
+<section class="admin-panel"><h2>Filtro geográfico y fuentes</h2>
+<p>Decisiones por perfil y publicación en cada consulta. Una vacante puede aparecer varias veces. Las recuperaciones potenciales son compatibles con una señal inválida descartada o una ciudad obtenida de la URL.</p>
+{% for label,count in geography %}<p>{{ label }} · {{ count }}</p>{% empty %}<p>Sin datos geográficos en este periodo.</p>{% endfor %}
+{% if elempleo %}<h3>El Empleo · diagnósticos por fase y ubicación</h3>
+<p>Se cuentan eventos por intento. Un vacío explícito (empty) indica que el portal informó que no había resultados.</p>
+{% for label,count in elempleo %}<p>{{ label }} · {{ count }}</p>{% endfor %}{% endif %}
 {% if magneto %}<h3>Incidencias de Magneto por fase y ubicación</h3>
 {% for label,count in magneto %}<p>{{ label }} · {{ count }}</p>{% endfor %}{% endif %}
+</section>
+<section class="admin-panel"><h2>Revisión humana</h2>
 <p>Las señales sugieren revisión. Se comparan fichas equivalentes del mismo perfil, configuración, evidencia y umbral del día y los seis anteriores.</p>
 <p>Selección dirigida de hasta seis casos diarios. Una brecha errónea solo cambia la decisión si cruza el umbral. No extrapoles esta muestra al total.</p>
 {% for key,n in reviews %}<p>{{ key }} · {{ n }}</p>{% endfor %}

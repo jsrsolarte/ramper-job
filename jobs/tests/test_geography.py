@@ -122,12 +122,21 @@ class PortalTests(SimpleTestCase):
         self.assertTrue(c.blocked)
 
 
-class RecoveryTests(TestCase):
+class RecoveryFixture(TestCase):
     def setUp(self):
         self.profile = Profile.objects.create(owner=get_user_model().objects.create_user("synthetic"),
             revision_number=1, cv_file="synthetic.pdf", search_enabled=True)
         self.rev = ProfileRevision.objects.create(profile=self.profile, version=1, locations=["Medellín"])
         self.config = MatchingConfig.objects.create(version=1, analysis_prompt="synthetic", organization_prompt="synthetic")
+
+        from operations.models import (OperationalRun, RefreshBatch, RefreshBatchProfile,
+                                       RefreshWorkItem, RefreshWorkProfile)
+        batch = RefreshBatch.objects.create()
+        run = OperationalRun.objects.create(kind="ingestion", operation="source_query", new_count=1)
+        bp = RefreshBatchProfile.objects.create(batch=batch, profile=self.profile, profile_run=run)
+        self.item = RefreshWorkItem.objects.create(batch=batch, source_run=run, source="computrabajo_co",
+            search_request={"keywords": ["Analista"]}, finished_at=timezone.now()+timedelta(minutes=1))
+        RefreshWorkProfile.objects.create(work_item=self.item, batch_profile=bp, revision_id=self.rev.pk)
 
     def make(self, index, city="medellin", **changes):
         values = dict(source="computrabajo_co", title="Analista", company=None, location=FAKE,
@@ -141,6 +150,8 @@ class RecoveryTests(TestCase):
         call_command("recover_geography", stdout=out, **options)
         return json.loads(out.getvalue())
 
+
+class RecoveryTests(RecoveryFixture):
     def test_cache_and_save(self):
         c = ComputrabajoConnector()
         card = c.parse(SEARCH_HTML, ROOT)[0]

@@ -86,6 +86,7 @@ class RefreshTasksTests(TestCase):
         c.fetch_details = Mock(side_effect=lambda cards: cards)
         item = self.geography_run(c, 3, ["Medellín"])
         self.assertEqual(item.status, "succeeded")
+        self.assertEqual(len(item.source_diagnostics["vacancies_by_revision"][str(item.profile_links.get().revision_id)]), 3)
         self.assertEqual(item.source_diagnostics["geography"], {
             "compatible": 1, "potential": 1, "incompatible": 1, "pending_verification": 1,
         })

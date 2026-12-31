@@ -611,6 +611,11 @@ def _persist_listing_chunk(
         diagnostics = dict(item.source_diagnostics if diagnostics is None else diagnostics)
         counts = diagnostics.setdefault("geography", {})
         for link, batch_profile, profile, revision in valid_links:
+            if item.source == "computrabajo_co":
+                # Preserve the search link even for rows rejected before discovery.
+                origins = diagnostics.setdefault("vacancies_by_revision", {})
+                key = str(revision.pk)
+                origins[key] = sorted(set(origins.get(key, [])) | {v.pk for v in saved.vacancies})
             for vacancy in saved.vacancies:
                 decision = vacancy_location_eligibility(vacancy, revision)
                 counts[decision] = counts.get(decision, 0) + 1

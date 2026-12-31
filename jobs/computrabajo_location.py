@@ -53,7 +53,24 @@ def city_key(value):
     return slugify(CITIES.get(key, key))
 
 
-def resolve(url, company, *, card=None, details=None, rejected=False):
+CITY = r"(?<![a-z0-9])(" + "|".join(sorted(CITIES, key=len, reverse=True)) + r")(?![a-z0-9])"
+TITLE_PLACE = re.compile(CITY)
+WORK_PLACE = re.compile(
+    r"(?:lugar-de-(?:trabajo|labor|prestacion-del-servicio)|ubicacion|sede|"
+    r"trabajar-en|laborar-en|puesto-en|vacante-en|residir-en|ciudad)"
+    r"-(?:en-)?(?:la-ciudad-de-)?" + CITY
+)
+
+
+def text_places(title, description):
+    for name, pattern, text in (("title", TITLE_PLACE, title), ("description", WORK_PLACE, description)):
+        if not isinstance(text, str):
+            continue
+        for match in pattern.finditer(slugify(re.sub(r"[^\w]+|_", " ", text or ""))):
+            yield name, CITIES[match[1]]
+
+
+def resolve(url, company, *, card=None, details=None, rejected=False, title=None, description=None):
     details = details or {}
     entries = {}
     for source, candidate in (("structured", details.get("structured_city")),
@@ -73,6 +90,12 @@ def resolve(url, company, *, card=None, details=None, rejected=False):
         state = "missing"
     elif keys & AMBIGUOUS and not any("antioquia" in slugify(v) for v in entries.values()):
         state = "ambiguous"
+    # Text can veto a location but cannot establish it on its own.
+    signals = (text_places(title, description), text_places(details.get("title"), details.get("description")))
+    for name, place in (signal for group in signals for signal in group):
+        entries[f"{name}_{slugify(place)}"] = place
+        if keys and city_key(place) not in keys:
+            state = "conflict"
     selected = next(iter(entries), None) if state == "resolved" else None
     return entries.get(selected), dict(state=state, source=selected, evidence=entries, rejected=bool(rejected))
 
@@ -83,6 +106,7 @@ def reconcile(listing, *, card=None, rejected=False):
     if card is None:
         card = previous.get("evidence", {}).get("card") if previous else listing.location
     location, geo = resolve(listing.original_url, listing.company, card=card, details=data.get("details"),
+                            title=listing.title, description=listing.description,
                             rejected=rejected or previous.get("rejected"))
     if data.get("card_conflict"):
         location = None

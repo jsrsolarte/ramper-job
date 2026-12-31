@@ -11,6 +11,7 @@ from django.utils import timezone
 
 from dashboard.models import VacancyFollowUp
 from jobs.computrabajo_location import resolve
+from jobs.geographic_recovery import SearchOrigins, budget
 from jobs.models import Vacancy
 from jobs.quality import build_vacancy_facts
 from matching.models import MatchingConfig, ProfileVacancyDiscovery, VacancyAnalysis
@@ -22,13 +23,15 @@ from profiles.models import ProfileRevision
 
 
 def candidate(v, revision):
-    if vacancy_location_eligibility(v, revision) in {"compatible", "unconfirmed"}:
-        return "already_eligible", None
     raw = v.raw_data or {}
-    if raw.get("card_conflict"):
+    previous = raw.get("geography") or {}
+    if not previous.get("recovered") and vacancy_location_eligibility(v, revision) in {"compatible", "unconfirmed"}:
+        return "already_eligible", None
+    if raw.get("card_conflict") or previous.get("state") == "conflict":
         return "pending_verification", None
-    card = raw.get("geography", {}).get("evidence", {}).get("card") or v.location
-    place, geo = resolve(v.original_url, v.company, card=card, details=raw.get("details"))
+    card = previous.get("evidence", {}).get("card") if previous else v.location
+    place, geo = resolve(v.original_url, v.company, card=card, details=raw.get("details"),
+                         title=v.title, description=v.description)
     if not place:
         return "pending_verification", None
     corrected = copy(v)
@@ -44,6 +47,7 @@ class Command(BaseCommand):
     help = "Simula la recuperación geográfica de Computrabajo. Aplicar exige revisión y vacantes explícitas."
 
     def add_arguments(self, parser):
+        parser.add_argument("--workers", type=int, default=2)
         parser.add_argument("--revision", type=int)
         parser.add_argument("--vacancy", action="append", type=int, default=[])
         parser.add_argument("--apply", action="store_true")
@@ -52,6 +56,9 @@ class Command(BaseCommand):
     @transaction.atomic
     def handle(self, *args, **options):
         apply = options["apply"]
+        if options["workers"] < 1:
+            raise CommandError("Se requiere al menos un worker.")
+        config = MatchingConfig.objects.filter(is_active=True).order_by("-version").first()
         selected = set(options["vacancy"])
         if apply and (not options["revision"] or not 1 <= len(selected) <= 50):
             raise CommandError("Especifica una revisión y entre 1 y 50 vacantes revisadas.")
@@ -87,38 +94,52 @@ class Command(BaseCommand):
         row_ids = [v.pk for v in rows]
         protected = set()
         for model in (VacancyFollowUp, ProfileVacancyDiscovery, VacancyAnalysis):
-            protected.update(model.objects.filter(vacancy_id__in=row_ids).values_list("vacancy_id", flat=True))
+            protected.update(model.objects.filter(vacancy_id__in=row_ids).values_list("vacancy_id", "profile_id"))
+        origins = SearchOrigins(cutoff)
         counts = Counter()
         unique = set()
         pairs = []
-        for v in rows:
-            if v.pk in protected:
-                counts["protected_rows"] += 1
-                continue
-            if v.external_id and ids[v.external_id] > 1:
-                counts["duplicate_rows"] += 1
-                continue
-            for revision in revisions:
-                state, corrected = candidate(v, revision)
-                counts[state] += 1
-                if not corrected:
+        inferred_pairs = []
+        plans = []
+        for revision in revisions:
+            totals = Counter()
+            for v in rows:
+                if (v.pk, revision.profile_id) in protected:
+                    totals["protected_rows"] += 1
                     continue
+                if v.external_id and ids[v.external_id] > 1:
+                    totals["duplicate_rows"] += 1
+                    continue
+                state, corrected = candidate(v, revision)
+                if not corrected:
+                    totals[state] += 1
+                    continue
+                origin = origins.check(v, revision)
+                totals[origin] += 1
+                if origin not in {"direct", "inferred"}:
+                    continue
+                totals["candidate"] += 1
                 unique.add(v.pk)
                 if options["list_pairs"]:
                     pairs.append([v.pk, revision.pk])
+                    if origin == "inferred":
+                        inferred_pairs.append([v.pk, revision.pk])
                 if corrected.quality_facts["quality"]["essential_content_sufficient"]:
-                    counts["estimated_scoring_requests"] += 1
+                    totals["estimated_scoring_requests"] += 1
                 else:
-                    counts["provisional"] += 1
+                    totals["provisional"] += 1
                 if apply:
                     corrected.save(update_fields=["location", "raw_data", "quality_facts"])
                     analysis = create_analysis(revision.profile, corrected, config)
                     if not analysis or not enqueue_analysis(analysis.pk):
                         raise CommandError("Cambió la elegibilidad. Se revierte el lote.")
-                    counts["enqueued"] += 1
+                    totals["enqueued"] += 1
+            counts.update(totals)
+            plans.append(dict(profile=revision.profile_id, revision=revision.pk, counts=dict(totals),
+                              budget=budget(revision, config, totals["estimated_scoring_requests"], options["workers"])))
         self.stdout.write(json.dumps({
             "simulation": not apply, "profiles": len(revisions), "eligible_inventory": len(rows),
             "unique_vacancies": len(unique), "queue_jobs": counts["candidate"],
             "estimated_scoring_requests": counts["estimated_scoring_requests"],
-            "counts": dict(counts), "pairs": pairs,
+            "counts": dict(counts), "pairs": pairs, "inferred_pairs": inferred_pairs, "plans": plans,
         }, sort_keys=True))

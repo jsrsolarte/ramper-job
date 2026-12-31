@@ -3,4 +3,4 @@
 - [x] 1.2 Detectar contradicciones de ubicación
 - [x] 1.3 Proteger historial por perfil
 - [x] 1.4 Estimar solicitudes y tiempo
-- [ ] 1.5 Verificar en staging con datos sintéticos
+- [x] 1.5 Verificar en staging con datos sintéticos

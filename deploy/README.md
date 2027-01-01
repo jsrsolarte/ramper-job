@@ -44,18 +44,17 @@ En **cada namespace** debe existir un Secret de runtime llamado
 La imagen requiere además un Secret `kubernetes.io/dockerconfigjson` con permiso
 GHCR `read:packages`. Los nombres referenciados son distintos por ambiente:
 
-- Staging, namespace `staging`: `ramper-job-registry`.
-- Producción, namespace `prod`: `ghcr-pull-prod` (Secret de solo lectura
-  con permiso `read:packages`, compartido por los workloads de Ramper Job).
+- Staging, namespace `staging`: `ghcr-pull-staging`.
+- Producción, namespace `prod`: `finzen-ghcr` (compartido con Actual Budget,
+  Actual MCP y MCP Gateway).
 
-El overlay aplica `ghcr-pull-prod` a web, worker y Beat. El Secret anterior
-`mcp-gateway-ghcr-prod` permanece en `prod` para `mcp-gateway`; este cambio no lo
-modifica ni lo elimina. El provisionador productivo existente todavía comprueba ese
-Secret anterior, por lo que no aprovisiona ni valida `ghcr-pull-prod`.
-
-Para revertir solo esta referencia, restaurar `mcp-gateway-ghcr-prod` en las tres
-entradas del overlay productivo y dejar que Flux reconcilie. Conservar ambos Secrets
-mientras `mcp-gateway` siga usando el anterior.
+El instalador de producción comprueba el tipo de la credencial compartida sin
+leer sus valores, duplicarla ni modificarla. No ejecutar el instalador de claves
+de la aplicación para cambiar la referencia de descarga en una instalación
+existente. Verificar aparte la autorización al paquete con una descarga de prueba
+y comprobar los eventos de los pods tras el despliegue. El cambio de referencia
+reemplaza pods. Coordinar una ventana entre búsquedas porque Beat y los workers
+usan Recreate. La referencia al Secret no cambia la visibilidad en GHCR.
 
 Los Secrets no se guardan en Git. Para preparar los de runtime usa los provisionadores
 interactivos del repositorio desde el servidor:
@@ -65,9 +64,9 @@ interactivos del repositorio desde el servidor:
 
 El provisionador de staging crea la clave Django y la contraseña PostgreSQL, solicita
 OmniRoute sin eco y solo pide credenciales GHCR si no existe el Secret
-`ramper-job-registry` con el tipo esperado. El de producción genera la clave Django
+`ghcr-pull-staging` con el tipo esperado. El de producción genera la clave Django
 y la contraseña PostgreSQL, solicita OmniRoute sin eco y comprueba la existencia y el
-tipo de `mcp-gateway-ghcr-prod`; no lee ni copia su credencial.
+tipo de `finzen-ghcr`; no lee ni copia su credencial.
 
 Los workloads de Ramper Job y los Secrets de runtime están separados por namespace.
 

@@ -74,21 +74,21 @@ patches:
     patch: |-
       - op: replace
         path: /spec/template/spec/imagePullSecrets/0/name
-        value: ghcr-pull-prod
+        value: finzen-ghcr
   - target:
       kind: Deployment
       name: ramper-job-worker
     patch: |-
       - op: replace
         path: /spec/template/spec/imagePullSecrets/0/name
-        value: ghcr-pull-prod
+        value: finzen-ghcr
   - target:
       kind: Deployment
       name: ramper-job-beat
     patch: |-
       - op: replace
         path: /spec/template/spec/imagePullSecrets/0/name
-        value: ghcr-pull-prod
+        value: finzen-ghcr
 images:
   - name: ramper-job
     newName: ghcr.io/jsrsolarte/ramper-job

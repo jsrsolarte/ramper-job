@@ -14,7 +14,7 @@ from pathlib import Path
 
 NAMESPACE = "prod"
 APP_SECRET = "ramper-job-secrets"
-REGISTRY_SECRET = "mcp-gateway-ghcr-prod"
+REGISTRY_SECRET = "finzen-ghcr"
 KUBECTL = ["microk8s", "kubectl"]
 
 
